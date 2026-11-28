@@ -1064,6 +1064,12 @@ test("joining a diagram in a private pad: an invite lets this person in, and the
 	assert.equal(relay.stats(found.link).revision, 1, "nothing of the viewer's reached the board");
 	assert.ok(viewer.notices.filter((n) => /not change it/.test(n)).length >= 3);
 	await bo.stop();
+	// an invite to edit, given by someone who could only look: their pass is raised to it
+	const edit = relay.invite(pad.pad, { role: "editor" });
+	assert.equal((await padTicket(pad)).role, "viewer");
+	await findBoard({ pad, code: edit, name: "Bo" });
+	assert.equal((await padTicket(pad)).role, "editor");
+	assert.deepEqual(relay.access(pad.pad), { guests: 1, uses: [1, 1, 1] }, "the same guest, not a second one");
 
 	// a pad with more than one diagram: which one is asked
 	const roadmap = relay.addBoard(pad.pad, "Roadmap", new Diagram().xml());

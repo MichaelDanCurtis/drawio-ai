@@ -207,6 +207,11 @@ export async function findBoard(where: { pad: PadLink; board?: string; code?: st
 		await joinPad(pad, code, where.name);
 		boards = await padBoards(pad);
 		if (boards === "private") throw new BoardError("The invite was taken, but the pad still would not open. Ask its owner for a new one.");
+	} else if (code && holdsPass(pad)) {
+		// An invite given by someone already in: it may give more than they have (editing, to someone who
+		// could only look), and the server raises their pass to it. One that gives nothing new, or is used
+		// up by now (theirs, from before), leaves them as they are.
+		await joinPad(pad, code, where.name).catch(() => undefined);
 	}
 	if (boards === "gone") throw new BoardError(gone);
 	// (a named board is not looked for in the list: OmniPad lists the boards of a pad only while it
