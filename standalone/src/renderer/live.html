@@ -39,6 +39,11 @@
 	.seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--surface-3); border-radius: var(--radius-pill); margin-bottom: 16px; }
 	.seg button { border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 12.5px; padding: 5px 14px; border-radius: var(--radius-pill); cursor: pointer; transition: background var(--dur) var(--ease-out), color var(--dur) var(--ease-out); }
 	.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+	#choices { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+	#choices li { border-bottom: 1px solid var(--border); }
+	#choices li:last-child { border-bottom: none; }
+	#choices button { width: 100%; text-align: left; border: 0; background: none; color: var(--ink); font: inherit; padding: 10px 12px; cursor: pointer; border-radius: 12px; }
+	#choices button:hover, #choices button:focus-visible { background: var(--accent-soft); }
 	[hidden] { display: none !important; }
 </style>
 </head>
@@ -71,7 +76,16 @@
 		<div class="field">
 			<label for="link">The link you were sent</label>
 			<input type="text" id="link" placeholder="https://pad.example.com/b/…/…" autocomplete="off" spellcheck="false">
-			<div class="help">It opens in a new window. What you change there changes the shared diagram, not a file of yours.</div>
+			<div class="help">It opens in a new window. What you change there changes the shared diagram, not a file of yours. An invite to a private pad goes here too.</div>
+		</div>
+		<div class="field" id="inviteField" hidden>
+			<label for="invite">Invite to the private pad</label>
+			<input type="password" id="invite" placeholder="https://pad.example.com/?invite=…" autocomplete="off" spellcheck="false">
+			<div class="help">The invite link its owner made in OmniPad (Share), or the code in it. It lets you in for as long as OmniDraw is open: after you quit, an invite is needed again.</div>
+		</div>
+		<div class="field" id="choiceField" hidden>
+			<label>Which diagram</label>
+			<ul id="choices"></ul>
 		</div>
 		<div class="field">
 			<label for="name2">Your name, as the others see it</label>
@@ -159,6 +173,23 @@
 				})
 			);
 		}
+		$("inviteField").hidden = !!live || s.mode !== "join" || !s.needInvite;
+		// (an invite is not kept in the page once it is not asked for)
+		if ($("inviteField").hidden) $("invite").value = "";
+		const choices = !live && s.mode === "join" && Array.isArray(s.choices) ? s.choices : [];
+		$("choiceField").hidden = choices.length === 0;
+		$("choices").replaceChildren(
+			...choices.map((c) => {
+				const li = document.createElement("li");
+				const b = document.createElement("button");
+				b.type = "button";
+				b.textContent = c.name;
+				b.disabled = !!s.busy;
+				b.addEventListener("click", () => join(c.id));
+				li.append(b);
+				return li;
+			})
+		);
 		$("error").hidden = !s.error;
 		$("error").textContent = s.error ?? "";
 		$("status").textContent = s.busy ?? (s.copied ? "Copied." : live ? `${s.live.people.length + 1} here` : "");
@@ -174,11 +205,13 @@
 	for (const id of ["name", "name2"]) $(id).addEventListener("input", (e) => { typed.name = true; $(id === "name" ? "name2" : "name").value = e.target.value; });
 	$("tab-share").addEventListener("click", () => host.post({ type: "mode", mode: "share" }));
 	$("tab-join").addEventListener("click", () => host.post({ type: "mode", mode: "join" }));
+	// (the invite is sent to the app, which keeps it to itself: it never comes back to this page)
+	const join = (board) => host.post({ type: "join", link: $("link").value, invite: $("invite").value, name: $("name2").value, ...(board ? { board } : {}) });
 	$("go").addEventListener("click", () => {
-		if (state.mode === "join") host.post({ type: "join", link: $("link").value, name: $("name2").value });
+		if (state.mode === "join") join();
 		else host.post({ type: "goLive", server: $("server").value, name: $("name").value });
 	});
-	for (const id of ["server", "name", "link", "name2"]) $(id).addEventListener("keydown", (e) => e.key === "Enter" && $("go").click());
+	for (const id of ["server", "name", "link", "invite", "name2"]) $(id).addEventListener("keydown", (e) => e.key === "Enter" && $("go").click());
 	$("stop").addEventListener("click", () => host.post({ type: "stop" }));
 	$("copy").addEventListener("click", () => host.post({ type: "copy" }));
 	$("url").addEventListener("focus", (e) => e.target.select());

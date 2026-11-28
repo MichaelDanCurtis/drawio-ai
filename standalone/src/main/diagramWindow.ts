@@ -31,7 +31,7 @@ import { styleValue, webappPicture } from "./workshop/shifter";
 import type { Insertable } from "./workshop/galleries";
 import type { StaticServer } from "./staticServer";
 import { LiveShare } from "./live/liveShare";
-import { parseBoardLink, serverOrigin } from "./live/protocol";
+import { parseBoardLink, serverOrigin, type BoardLink } from "./live/protocol";
 
 const DIAGRAM_EXTS = ["drawio", "dio", "drawio.svg", "drawio.png", "dio.svg", "dio.png", "xml", "svg", "png"];
 let nextId = 1;
@@ -176,8 +176,8 @@ export class DiagramWindow implements DocumentWindow {
 	 * Opens a window on a diagram someone shared (Go live): the board's diagram, not a file.
 	 * `linkText` is the link as pasted.
 	 */
-	public static async join(server: StaticServer, linkText: string, name: string): Promise<DiagramWindow> {
-		const link = parseBoardLink(linkText);
+	public static async join(server: StaticServer, to: BoardLink | string, name: string): Promise<DiagramWindow> {
+		const link = typeof to === "string" ? parseBoardLink(to) : to;
 		if (!link) throw new Error("That is not a link to a shared diagram. It looks like https://…/b/… and comes from whoever pressed Go live.");
 		const w = await DiagramWindow.open(server, undefined, { xml: "", name: "Shared diagram" });
 		try {

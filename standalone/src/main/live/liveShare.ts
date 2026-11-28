@@ -1,5 +1,5 @@
 import type { CustomizedDrawioClient } from "../../../../src/DrawioClient";
-import { BoardError, closeBoard, createBoard, openBoard, type BoardSocket } from "./connection";
+import { BoardError, closeBoard, createBoard, openBoard, padTicket, type BoardSocket } from "./connection";
 import { boardLink, cellOn, lockKey, type BoardLink, type DiagramPatch, type PresenceState } from "./protocol";
 import { LiveSession, type LiveEditor, type Person } from "./session";
 
@@ -306,9 +306,15 @@ export class LiveShare {
 		void this.stop();
 	}
 
-	private connect(name: string): Promise<void> {
+	private async connect(name: string): Promise<void> {
 		this.me = name || "Someone";
-		return new Promise((resolve, reject) => {
+		// A private pad is opened with a ticket, asked for with the pass this app holds for it: just
+		// before the connection, since a ticket works once and for a minute. (A host's own pad, and a
+		// pad open to anyone, need none.)
+		const ticket = this.role === "guest" ? await padTicket(this.link) : undefined;
+		if (this.stopped) throw new BoardError(this.ended ?? "You left the shared diagram.");
+		const viewer = ticket?.role === "viewer";
+		await new Promise<void>((resolve, reject) => {
 			let settled = false;
 			const timer = setTimeout(() => fail(new BoardError("The shared diagram did not arrive in time.")), 30_000);
 			const fail = (e: Error) => {
@@ -334,6 +340,8 @@ export class LiveShare {
 							this.status = "live";
 							this.wire();
 							this.win.changed();
+							// (an invite to look on: a change made here is undone by the server, which says why)
+							if (viewer) this.win.client.liveNotice?.("You can look at this shared diagram but not change it: your invite is for viewing.");
 							resolve();
 						});
 					}
@@ -342,7 +350,7 @@ export class LiveShare {
 					fail(new BoardError(why));
 					this.end(why);
 				},
-			});
+			}, ticket?.ticket);
 		});
 	}
 
