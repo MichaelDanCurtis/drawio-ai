@@ -143,7 +143,8 @@ export class LiveDialog {
 			}
 			case "join": {
 				const text = String(msg.link ?? "").trim();
-				const inviteText = String(msg.invite ?? "").trim();
+				// (the invite field is only there once a pad was found to be private: a value left in it is not used)
+				const inviteText = LiveDialog.needInvite ? String(msg.invite ?? "").trim() : "";
 				const chosen = typeof msg.board === "string" ? msg.board : undefined;
 				await LiveDialog.working("Joining…", async () => {
 					LiveDialog.choices = undefined;

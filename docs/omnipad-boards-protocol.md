@@ -56,8 +56,9 @@ OmniPad's owner of a private pad makes invite links in its Share window:
   (`POST /api/pads/{pad}/ticket`, header `X-Pad-Pass`) and connects with `?ticket=`. A ticket
   works once and for a minute, so each connection asks for its own. A pass the server refuses
   (the owner removed the guest) is let go of, and the window asks for an invite again.
-- **Viewers.** An invite can be for looking only. The editor says so, and a change made there is
-  refused by the server and undone, as for any viewer.
+- **Viewers.** An invite can be for looking only. The editor says so. A change made there is not
+  kept: the first is refused by the server (`read-only`); after that OmniDraw sends none and puts
+  the board's diagram back itself, saying why each time.
 - **The pass is a secret**, like the invite. It is kept in memory for as long as the app runs and
   sent only to the server that gave it, for its pad. It is never written to disk, logged, put in a
   page or sent to an agent. After quitting, an invite is needed again; an invite for one person is

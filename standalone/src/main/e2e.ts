@@ -978,6 +978,8 @@ async function runLive(w: DiagramWindow, server: StaticServer, config: E2eConfig
 	// with its two diagrams: which one is asked, and the invite (for one person) is not used again.
 	const priv = config.live!.private;
 	if (!priv) return;
+	// (the window closed just above may still be closing: opening it then would bring that one forward)
+	for (let i = 0; i < 50 && LiveDialog.window; i++) await new Promise((r) => setTimeout(r, 100));
 	LiveDialog.open(server, w, "join");
 	await new Promise((r) => setTimeout(r, 1200));
 	const seen = async () => (await inDialog(`[document.getElementById("inviteField").hidden, document.getElementById("error").textContent, Array.from(document.querySelectorAll("#choices button")).map((b) => b.textContent), document.getElementById("status").textContent]`)) as [boolean, string, string[], string];
@@ -1004,11 +1006,10 @@ async function runLive(w: DiagramWindow, server: StaticServer, config: E2eConfig
 	opened.add(invited);
 	const plan = (await cells(invited)).map((c: any) => c.label).filter(Boolean);
 	// (nothing of the invite or the pass it gave is put back into the window's page)
-	const pageKeeps = await inDialog(`document.body.innerHTML.includes(${JSON.stringify(code)})`);
+	const pageKeeps = await inDialog(`document.body.innerHTML.includes(${JSON.stringify(code)}) || document.getElementById("invite").value !== ""`);
 	await invited.stopLive();
 	LiveDialog.open(server, w, "join");
 	await new Promise((r) => setTimeout(r, 800));
-	await fill("invite", "");
 	await fill("link", priv.invite);
 	await inDialog(`document.getElementById("go").click()`);
 	await new Promise((r) => setTimeout(r, 300));

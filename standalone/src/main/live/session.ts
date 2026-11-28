@@ -157,7 +157,15 @@ export class LiveSession {
 
 	/** This person changed their diagram. */
 	public localPatch(patch: DiagramPatch, checksum: string): void {
-		if (this.closed || this.role === "viewer") return;
+		if (this.closed) return;
+		if (this.role === "viewer") {
+			// Someone who may only look: the change is not sent, and the board's diagram takes this
+			// one's place again (once the one on its way is in, when one is), as after a refusal.
+			this.events.refused?.("read-only", []);
+			if (this.awaitingBoard) this.held.push(patch);
+			else this.open();
+			return;
+		}
 		if (this.awaitingBoard) {
 			// (the board's diagram is on its way or going in: the change is sent after that, in its turn)
 			this.held.push(patch);
@@ -419,6 +427,10 @@ export class LiveSession {
 		// A change made while all this was going in sits somewhere among what was applied around it,
 		// which need not be where the board puts it (last). Rather than work out where, the board's
 		// diagram is fetched once more when these have been numbered.
+		// (someone who may only look keeps nothing of their own: what they did meanwhile is dropped, and
+		// the board's diagram is fetched once more, to take the place of what of it is in this one)
+		const looked = this.role === "viewer" && this.held.length > 0;
+		if (looked) this.held.length = 0;
 		for (let i = 0; i < this.held.length; i++) {
 			const patch = this.held[i];
 			if (this.closed) return;
@@ -428,6 +440,7 @@ export class LiveSession {
 		}
 		this.held.length = 0;
 		this.awaitingBoard = false;
+		if (looked) this.open();
 	}
 
 	private async sendSnapshot(): Promise<void> {

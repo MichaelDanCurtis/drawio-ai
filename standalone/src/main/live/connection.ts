@@ -209,11 +209,10 @@ export async function findBoard(where: { pad: PadLink; board?: string; code?: st
 		if (boards === "private") throw new BoardError("The invite was taken, but the pad still would not open. Ask its owner for a new one.");
 	}
 	if (boards === "gone") throw new BoardError(gone);
+	// (a named board is not looked for in the list: OmniPad lists the boards of a pad only while it
+	// has the pad in hand, and the pad's own connection says in words when a board is not there)
+	if (board) return { link: { ...pad, board } };
 	const diagrams = boards.filter((b) => b.kind === "drawio");
-	if (board) {
-		if (!diagrams.some((b) => b.id === board)) throw new BoardError(gone);
-		return { link: { ...pad, board } };
-	}
 	if (diagrams.length === 1) return { link: { ...pad, board: diagrams[0].id } };
 	if (diagrams.length === 0) throw new BoardError("There is no diagram in that pad to join right now. OmniDraw joins a pad's Structured tabs; ask its owner to open one.");
 	return { choices: diagrams };

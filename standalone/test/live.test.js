@@ -1054,6 +1054,15 @@ test("joining a diagram in a private pad: an invite lets this person in, and the
 	assert.match(viewer.notices.join(" "), /look at this shared diagram but not change it: your invite is for viewing/);
 	viewer.userEdit(update("a", { label: "Bo's change" }));
 	await until(() => seen.cells.a?.label === "Ann was here" && relay.stats(found.link).revision === 1);
+	// (and every change after the first: none stays in the window, unsent; each is said)
+	await bo.session.idle();
+	viewer.userEdit(update("a", { label: "Bo again" }));
+	viewer.userEdit(update("b", { label: "and a new one" }));
+	await until(() => seen.cells.a?.label === "Ann was here" && !seen.cells.b);
+	await bo.session.idle();
+	assert.equal(seen.cells.a?.label, "Ann was here");
+	assert.equal(relay.stats(found.link).revision, 1, "nothing of the viewer's reached the board");
+	assert.ok(viewer.notices.filter((n) => /not change it/.test(n)).length >= 3);
 	await bo.stop();
 
 	// a pad with more than one diagram: which one is asked
@@ -1061,6 +1070,8 @@ test("joining a diagram in a private pad: an invite lets this person in, and the
 	const asked = await findBoard({ pad, name: "Bo" });
 	assert.deepEqual(asked.choices?.map((b) => [b.id, b.name]).sort(), [[plan, "Plan"], [roadmap, "Roadmap"]].sort());
 	assert.deepEqual(await findBoard({ pad, board: roadmap, name: "Bo" }), { link: { ...pad, board: roadmap } });
-	await assert.rejects(findBoard({ pad, board: "nosuchone1", name: "Bo" }), /leads to no shared diagram/);
+	// (a named board that is not there is said by the pad's connection, as for any link)
+	const nowhere = await findBoard({ pad, board: "nosuchone1", name: "Bo" });
+	await assert.rejects(LiveShare.join({ client: editorStub(new Diagram()), remoteChanged() {}, changed() {}, log() {} }, nowhere.link, { name: "Bo" }), /leads to no shared diagram/);
 	forgetPasses();
 });
