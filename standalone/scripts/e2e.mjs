@@ -93,6 +93,13 @@ if (config.live) {
 		// (making a board takes a moment, as on a real server: time for the run to draw something meanwhile)
 		relay = await createRequire(import.meta.url)("../test/helpers/boardRelay.js").startBoardRelay({ createDelayMs: 900 });
 		config.live.relay = relay.url;
+		// a private pad with two diagrams, as someone has in OmniPad, and an invite to it for one person
+		const page = (label) => `<mxfile><diagram id="page-1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="c1" value="${label}" style="rounded=1;whiteSpace=wrap;" vertex="1" parent="1"><mxGeometry x="40" y="40" width="160" height="60" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>`;
+		const plan = relay.addBoard("e2e-team", "Plan", page("The plan"));
+		relay.addBoard("e2e-team", "Roadmap", page("The roadmap"));
+		relay.addBoard("e2e-team", "Sketch", "", "excalidraw");
+		relay.makePrivate("e2e-team");
+		config.live.private = { board: `${relay.url}/b/e2e-team/${plan}`, invite: `${relay.url}/?invite=${relay.invite("e2e-team", { maxUses: 1 })}#e2e-team` };
 	}
 }
 const r = await new Promise((done) => {

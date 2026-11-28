@@ -47,7 +47,13 @@ export interface E2eConfig {
 	/** Check map records, mapper_* tools, descriptions, health, recent changes, refresh, tours, Ask and the desktop endpoint. */
 	insights?: boolean;
 	/** Go live: a second window joins the first one's diagram through the relay at this address. */
-	live?: { relay: string; /** By hand: a shared diagram that is open elsewhere (OmniPad's page in a browser), to join by its link. */ join?: string; /** With join: makes two changes of its own and leaves, without waiting for the other side. */ solo?: boolean };
+	live?: {
+		relay: string;
+		/** By hand: a shared diagram that is open elsewhere (OmniPad's page in a browser), to join by its link. */ join?: string;
+		/** With join: makes two changes of its own and leaves, without waiting for the other side. */ solo?: boolean;
+		/** A private pad on the stand-in with two diagrams: a link to one of them, and an invite link (for one person) to the pad. */
+		private?: { board: string; invite: string };
+	};
 	map?: { recipe: string; input?: Record<string, string>; dialog?: boolean; askAgent?: boolean; digDeeper?: string };
 	/** Check Settings, themes, icon styles, the toolbar, the chat's menus, sliding and docking, and shape folders. */
 	polish?: boolean;
@@ -966,6 +972,56 @@ async function runLive(w: DiagramWindow, server: StaticServer, config: E2eConfig
 	fs.writeFileSync(path.join(config.out, "settings-sharing-checked.png"), (await sp.capturePage()).toPNG());
 	SettingsWindow.window?.close();
 	if (!sharing.isTheRelay || checked !== "This server can share diagrams." || !/not an address a server can be at/.test(refused) || sharing.stillKept !== config.live!.relay || dialogBefore !== config.live!.relay || dialogAfter !== "http://localhost:9") throw new Error("Settings → Sharing did not keep, check or refuse a server address as it should, or the Go live window did not follow it.");
+
+	// A diagram in a private pad, joined through the Go live window: the pad is found to be private
+	// and an invite is asked for; with it the diagram opens. Then the invite link alone, to that pad
+	// with its two diagrams: which one is asked, and the invite (for one person) is not used again.
+	const priv = config.live!.private;
+	if (!priv) return;
+	LiveDialog.open(server, w, "join");
+	await new Promise((r) => setTimeout(r, 1200));
+	const seen = async () => (await inDialog(`[document.getElementById("inviteField").hidden, document.getElementById("error").textContent, Array.from(document.querySelectorAll("#choices button")).map((b) => b.textContent), document.getElementById("status").textContent]`)) as [boolean, string, string[], string];
+	const settle = async () => {
+		for (let i = 0; i < 100; i++) {
+			const s = await seen();
+			if (!s[3]) return s;
+			await new Promise((r) => setTimeout(r, 100));
+		}
+		throw new Error("The Go live window did not finish joining.");
+	};
+	const opened = new Set(DiagramWindow.all);
+	const newGuest = () => waitFor(() => [...DiagramWindow.all].find((x) => !opened.has(x) && x.live?.status === "live"), 20_000);
+	await fill("link", priv.board);
+	await fill("name2", "Invited");
+	await inDialog(`document.getElementById("go").click()`);
+	await new Promise((r) => setTimeout(r, 300));
+	const asked = await settle();
+	await shot("live-dialog-invite.png");
+	const code = new URL(priv.invite).searchParams.get("invite")!;
+	await fill("invite", priv.invite);
+	await inDialog(`document.getElementById("go").click()`);
+	const invited = await newGuest();
+	opened.add(invited);
+	const plan = (await cells(invited)).map((c: any) => c.label).filter(Boolean);
+	// (nothing of the invite or the pass it gave is put back into the window's page)
+	const pageKeeps = await inDialog(`document.body.innerHTML.includes(${JSON.stringify(code)})`);
+	await invited.stopLive();
+	LiveDialog.open(server, w, "join");
+	await new Promise((r) => setTimeout(r, 800));
+	await fill("invite", "");
+	await fill("link", priv.invite);
+	await inDialog(`document.getElementById("go").click()`);
+	await new Promise((r) => setTimeout(r, 300));
+	const choices = await settle();
+	await shot("live-dialog-choose.png");
+	await inDialog(`Array.from(document.querySelectorAll("#choices button")).find((b) => b.textContent === "Roadmap")?.click()`);
+	const second = await newGuest();
+	const roadmap = (await cells(second)).map((c: any) => c.label).filter(Boolean);
+	await second.stopLive();
+	LiveDialog.window?.close();
+	const result = { askedForInvite: !asked[0], askedWhy: asked[1], plan, pageKeepsInvite: pageKeeps, choices: choices[2], roadmap };
+	log("livePrivatePad", result);
+	if (!result.askedForInvite || !/private pad/.test(result.askedWhy) || !plan.includes("The plan") || pageKeeps || result.choices.join(",") !== "Plan,Roadmap" || !roadmap.includes("The roadmap")) throw new Error("Joining a diagram in a private pad through the Go live window did not go as it should.");
 }
 
 function waitForTurn(w: DiagramWindow): Promise<{ stop?: string; error?: string }> {

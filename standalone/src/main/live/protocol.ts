@@ -93,6 +93,39 @@ export function parseBoardLink(text: string): BoardLink | undefined {
 	return { server: u.origin, pad, board };
 }
 
+/** A pad, without a board: where an invite link leads. */
+export interface PadLink {
+	server: string;
+	pad: string;
+}
+
+// (OmniPad's invite codes are rpi_ and 24 characters; a little room either way)
+const INVITE_CODE = /^[A-Za-z0-9_-]{8,128}$/;
+
+/**
+ * Reads an invite to a private pad: the link OmniPad gives out, https://<omnipad>/?invite=<code>#<pad>,
+ * or the code alone (`pad` and `server` are then missing). Undefined when it is neither. The
+ * code is a secret: it lets whoever has it into the pad.
+ */
+export function parseInvite(text: string): { code: string; pad?: PadLink } | undefined {
+	const t = text.trim();
+	if (!t || t.length > 600 || /\s/.test(t)) return undefined;
+	if (INVITE_CODE.test(t)) return { code: t };
+	let u: URL;
+	try {
+		u = new URL(t);
+	} catch {
+		return undefined;
+	}
+	const local = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
+	if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) return undefined;
+	if (u.username || u.password || u.pathname !== "/") return undefined;
+	const code = u.searchParams.get("invite");
+	const pad = u.hash.slice(1);
+	if (!code || !INVITE_CODE.test(code) || !PAD_ID.test(pad)) return undefined;
+	return { code, pad: { server: u.origin, pad } };
+}
+
 export function boardLink(l: BoardLink): string {
 	return `${l.server}/b/${l.pad}/${l.board}`;
 }
@@ -104,9 +137,9 @@ export function serverOrigin(text: string): string | undefined {
 	return parseBoardLink(`${/^[a-z]+:\/\//i.test(t) ? t.replace(/\/+$/, "") : `https://${t.replace(/\/+$/, "")}`}/b/pad/board`)?.server;
 }
 
-/** The pad's socket: boards have none of their own. */
-export function socketUrl(l: BoardLink): string {
-	return `${l.server.replace(/^http/, "ws")}/api/socket/${l.pad}`;
+/** The pad's socket: boards have none of their own. A private pad's is opened with a ticket (and is a secret then). */
+export function socketUrl(l: PadLink, ticket?: string): string {
+	return `${l.server.replace(/^http/, "ws")}/api/socket/${l.pad}${ticket ? `?ticket=${encodeURIComponent(ticket)}` : ""}`;
 }
 
 /** A checksum as the editor gives it (text), as it goes on the wire: draw.io's is a number. */

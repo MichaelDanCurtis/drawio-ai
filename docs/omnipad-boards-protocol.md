@@ -29,15 +29,39 @@ OmniDraw's code is in `standalone/src/main/live/`:
   The pad's id is 128 random bits: **the link is the permission**, so OmniDraw treats it as a
   secret (shown and copied when asked, never logged, never sent to an agent). The owner key
   stays in memory and is used once, to end the board.
-- **The link** is `https://<omnipad>/b/<pad>/<board>`. OmniDraw also reads the address a browser
-  shows once that link has opened, `https://<omnipad>/?pad=<pad>&board=<board>`, since that is
-  what people copy.
+- **The link** is `https://<omnipad>/b/<pad>/<board>`. OmniDraw also reads the address that link
+  is sent on to, `https://<omnipad>/?pad=<pad>&board=<board>`. (OmniPad's page then shows only
+  `/#<pad>`, which names no diagram.)
 - **Stop sharing** is `DELETE /api/boards/{pad}` with the owner key. Everyone gets the pad's
   board list without the board, then their connection closes, and the link answers 404.
   OmniDraw reads "my board left the list" as the end of sharing, and a connection that closes
   without it as a lost connection. A host that closes its window ends its board first.
 - A board in **someone's own pad** can be joined the same way while that pad is open to
-  anyone. Private pads need OmniPad's invites and sign-in, which OmniDraw does not do yet.
+  anyone. A **private pad** is joined with an invite (below).
+
+## Private pads
+
+OmniPad's owner of a private pad makes invite links in its Share window:
+`https://<omnipad>/?invite=<code>#<pad>`. Such a link names the pad, not a diagram.
+
+- **What can be pasted.** In **Join one**, the invite link itself, or a link to a diagram in the
+  pad. When the pad turns out to be private and nothing held lets this person in, the window asks
+  for the invite, as the link or just its code.
+- **Getting in.** OmniDraw asks the pad for its boards (`GET /api/pads/{pad}/boards`); 403 means
+  private. With an invite it calls `POST /api/pads/{pad}/join {code, name}`. A guest gets back a
+  **pass**; someone already in gets none and keeps what they have.
+- **Which diagram.** From the invite link alone: the pad's one draw.io board, or a choice when it
+  has more (Excalidraw drawings and text tabs are not offered).
+- **Connecting.** Just before opening the pad's socket, OmniDraw asks for a ticket with the pass
+  (`POST /api/pads/{pad}/ticket`, header `X-Pad-Pass`) and connects with `?ticket=`. A ticket
+  works once and for a minute, so each connection asks for its own. A pass the server refuses
+  (the owner removed the guest) is let go of, and the window asks for an invite again.
+- **Viewers.** An invite can be for looking only. The editor says so, and a change made there is
+  refused by the server and undone, as for any viewer.
+- **The pass is a secret**, like the invite. It is kept in memory for as long as the app runs and
+  sent only to the server that gave it, for its pad. It is never written to disk, logged, put in a
+  page or sent to an agent. After quitting, an invite is needed again; an invite for one person is
+  used up by then, so they need a new one.
 
 ## How changes are ordered
 
@@ -97,7 +121,8 @@ right).
 
 ## What is not built
 
-- Joining a private pad (an invite code, signing in to OmniPad from the desktop app).
+- Signing in to OmniPad from the desktop app (a member of a private pad by their account), and
+  keeping a private pad's pass after the app quits.
 - Opening a link by clicking it (`omnidraw://`), and reconnecting by itself when the
   connection drops: a lost connection ends sharing in that window, with the diagram kept.
 - Excalidraw drawings: OmniPad shares those too, OmniDraw's Excalidraw windows do not yet.

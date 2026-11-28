@@ -629,6 +629,11 @@ in OmniPad in a browser. The protocol is OmniPad's;
 [`docs/omnipad-boards-protocol.md`](../docs/omnipad-boards-protocol.md) says what OmniDraw does
 with it.
 
+A diagram in someone's **private pad** is joined with an invite: paste the invite link they
+made in OmniPad (Share) into **Join one**. The diagram opens, or the window asks which one when
+the pad has several. What lets you in is kept only while OmniDraw is open; after quitting, an
+invite is needed again.
+
 What a person has selected is theirs for as long as it is: it is outlined in their colour for
 everyone else, who cannot select it, and the AI's edits leave it be. The server refuses a change
 that touches it all the same; such a change is undone, with a line that says whose shape it was.

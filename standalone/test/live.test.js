@@ -7,8 +7,8 @@ const assert = require("node:assert");
 const crypto = require("crypto");
 require("./helpers/ts");
 const { LiveSession } = require("../src/main/live/session");
-const { createBoard, boardExists, closeBoard, openBoard, checkServer, BoardError } = require("../src/main/live/connection");
-const { parseBoardLink, boardLink, serverOrigin, socketUrl, touched, apart, wireChecksum, lockKey, cellOn } = require("../src/main/live/protocol");
+const { createBoard, boardExists, closeBoard, openBoard, checkServer, BoardError, NeedsInvite, findBoard, padTicket, holdsPass, forgetPasses } = require("../src/main/live/connection");
+const { parseBoardLink, parseInvite, boardLink, serverOrigin, socketUrl, touched, apart, wireChecksum, lockKey, cellOn } = require("../src/main/live/protocol");
 const { LiveShare } = require("../src/main/live/liveShare");
 const { startBoardRelay } = require("./helpers/boardRelay");
 
@@ -980,4 +980,87 @@ test("making, finding and ending a board; what the app says when the server is n
 		await assert.rejects(createBoard(`http://127.0.0.1:${odd.address().port}`, { title: "T", xml: "{}" }), (e) => e instanceof BoardError && says.test(e.message));
 		odd.close();
 	}
+});
+
+test("an invite to a private pad: what is pasted, read as one", () => {
+	const code = `rpi_${"A".repeat(24)}`;
+	assert.deepEqual(parseInvite(`https://pad.example.com/?invite=${code}#team-notes`), { code, pad: { server: "https://pad.example.com", pad: "team-notes" } });
+	assert.deepEqual(parseInvite(`  ${code} `), { code }, "the code alone");
+	assert.deepEqual(parseInvite(`http://localhost:3030/?invite=${code}#p1`)?.pad, { server: "http://localhost:3030", pad: "p1" });
+	for (const not of [`http://pad.example.com/?invite=${code}#p`, `https://pad.example.com/?invite=${code}`, `https://pad.example.com/x?invite=${code}#p`, `https://u:p@pad.example.com/?invite=${code}#p`, "https://pad.example.com/?invite=short#p", "a code with spaces", "", `https://pad.example.com/?invite=${code}#bad/pad`]) {
+		assert.equal(parseInvite(not), undefined, not);
+	}
+	// (the ticket goes on the socket's address, which is a secret then)
+	assert.equal(socketUrl({ server: "https://pad.example.com", pad: "p" }, "t+1"), "wss://pad.example.com/api/socket/p?ticket=t%2B1");
+	assert.equal(socketUrl({ server: "https://pad.example.com", pad: "p" }), "wss://pad.example.com/api/socket/p");
+});
+
+test("joining a diagram in a private pad: an invite lets this person in, and the pass it gives keeps them in without using the invite again", async () => {
+	forgetPasses();
+	const relay = await startBoardRelay();
+	relays.push(relay);
+	const pad = { server: relay.url, pad: "team-notes" };
+	const plan = relay.addBoard(pad.pad, "Plan", new Diagram({ a: { label: "in the pad" } }).xml());
+	relay.addBoard(pad.pad, "Sketch", "", "excalidraw");
+	relay.makePrivate(pad.pad);
+	const once = relay.invite(pad.pad, { maxUses: 1 });
+
+	// without an invite: asked for one, and nothing is let in
+	await assert.rejects(findBoard({ pad, board: plan, name: "Ann" }), (e) => e instanceof NeedsInvite && /private pad/.test(e.message));
+	await assert.rejects(boardExists({ ...pad, board: plan }), NeedsInvite);
+	await assert.rejects(findBoard({ pad, code: "rpi_wrongwrongwrong", name: "Ann" }), (e) => e instanceof BoardError && !(e instanceof NeedsInvite) && /invite did not work: This invite link is not valid/.test(e.message));
+	await assert.rejects(new Promise((resolve, reject) => openBoard({ ...pad, board: plan }, { onOpen: resolve, onMessage() {}, onEnd: (why) => reject(new Error(why)) })), /could not be reached|was lost/, "nor is the pad's socket opened without a ticket");
+	assert.equal(holdsPass(pad), false);
+
+	// the invite link names only the pad: its one diagram is found (a freeform drawing is not one)
+	assert.deepEqual(await findBoard({ pad, code: once, name: "Ann" }), { link: { ...pad, board: plan } });
+	assert.equal(holdsPass(pad), true);
+	assert.deepEqual(relay.access(pad.pad), { guests: 1, uses: [1] });
+	// found again with the pass, though the invite was for one use: no second guest, no use counted
+	assert.deepEqual(await findBoard({ pad, board: plan, name: "Ann" }), { link: { ...pad, board: plan } });
+	assert.deepEqual(await findBoard({ pad, code: once, name: "Ann" }), { link: { ...pad, board: plan } });
+	assert.deepEqual(relay.access(pad.pad), { guests: 1, uses: [1] });
+
+	// in a window: the board's diagram arrives, and what is drawn there reaches the board
+	const diagram = new Diagram();
+	const client = editorStub(diagram);
+	const live = await LiveShare.join({ client, remoteChanged() {}, changed() {}, log() {} }, { ...pad, board: plan }, { name: "Ann" });
+	assert.equal(diagram.cells.a?.label, "in the pad");
+	client.userEdit(update("a", { label: "Ann was here" }));
+	assert.equal(await live.shared(3000), true);
+	assert.equal(relay.stats({ ...pad, board: plan }).revision, 1);
+	assert.equal(client.notices.length, 0, "an editor's invite: nothing to say");
+	await live.stop();
+	// (a ticket works once: the one that opened the window opens nothing else)
+	const t = await padTicket(pad);
+	let first;
+	await new Promise((resolve, reject) => (first = openBoard({ ...pad, board: plan }, { onOpen: resolve, onMessage() {}, onEnd: (why) => reject(new Error(why)) }, t.ticket)));
+	first.close();
+	await assert.rejects(new Promise((resolve, reject) => openBoard({ ...pad, board: plan }, { onOpen: resolve, onMessage() {}, onEnd: (why) => reject(new Error(why)) }, t.ticket)), /could not be reached|was lost/);
+
+	// the owner takes the guests out: the pass no longer works, and is let go of
+	relay.removeGuests(pad.pad);
+	await assert.rejects(findBoard({ pad, board: plan, name: "Ann" }), (e) => e instanceof NeedsInvite && /no longer let into/.test(e.message));
+	assert.equal(holdsPass(pad), false);
+	await assert.rejects(findBoard({ pad, code: once, name: "Ann" }), /used up/, "and an invite for one person is not a second way in");
+
+	// an invite to look on: the diagram arrives; a change is refused by the server and undone, and the editor says why
+	const look = relay.invite(pad.pad, { role: "viewer" });
+	const found = await findBoard({ pad, code: look, name: "Bo" });
+	const seen = new Diagram();
+	const viewer = editorStub(seen);
+	const bo = await LiveShare.join({ client: viewer, remoteChanged() {}, changed() {}, log() {} }, found.link, { name: "Bo" });
+	assert.equal(seen.cells.a?.label, "Ann was here");
+	assert.match(viewer.notices.join(" "), /look at this shared diagram but not change it: your invite is for viewing/);
+	viewer.userEdit(update("a", { label: "Bo's change" }));
+	await until(() => seen.cells.a?.label === "Ann was here" && relay.stats(found.link).revision === 1);
+	await bo.stop();
+
+	// a pad with more than one diagram: which one is asked
+	const roadmap = relay.addBoard(pad.pad, "Roadmap", new Diagram().xml());
+	const asked = await findBoard({ pad, name: "Bo" });
+	assert.deepEqual(asked.choices?.map((b) => [b.id, b.name]).sort(), [[plan, "Plan"], [roadmap, "Roadmap"]].sort());
+	assert.deepEqual(await findBoard({ pad, board: roadmap, name: "Bo" }), { link: { ...pad, board: roadmap } });
+	await assert.rejects(findBoard({ pad, board: "nosuchone1", name: "Bo" }), /leads to no shared diagram/);
+	forgetPasses();
 });

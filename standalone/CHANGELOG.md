@@ -16,6 +16,14 @@
   - New drawing and New diagram on the home screen make a file in the library at once. A
     document renamed or moved there while it is open takes its window with it.
   - With the last document closed, the home screen comes back (macOS).
+- **Go live: diagrams in private pads.** **Join one** takes an invite to a private OmniPad pad:
+  paste the invite link its owner made (or a link to the diagram, then the invite or its code
+  when asked). The pad's diagram opens; when it has more than one, the window asks which.
+  - The pass the invite gives is kept in memory only, so a second join while the app is open does
+    not use the invite up again. After quitting, an invite is needed again.
+  - An invite for viewing opens the diagram to look at: a change made there is undone, and the
+    editor says why.
+  - Not yet: signing in to OmniPad as a member of a pad.
 
 ## [0.4.3]
 

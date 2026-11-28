@@ -127,7 +127,8 @@ function touched(patch) {
 }
 
 /**
- * Starts a relay on this computer. Returns { url, pads, ended, close(), stats(link), board(link) }.
+ * Starts a relay on this computer. Returns { url, pads, ended, close(), stats(link), board(link) },
+ * and for private pads addBoard, makePrivate, invite, access and removeGuests.
  * `options.askSnapshotEvery`: after how many edits clients are asked for the whole diagram (default 50).
  * `options.takeAnywayAt`, `options.busyAt`: as OmniPad's 200 and 1000.
  * `options.createDelayMs`, `options.deleteDelayMs`: how long sharing and ending a board take
@@ -146,6 +147,25 @@ async function startBoardRelay(options = {}) {
 	const padOf = (id) => {
 		if (!pads.has(id)) pads.set(id, { id, ownerKey: undefined, boards: new Map(), people: new Map(), nextId: 0 });
 		return pads.get(id);
+	};
+	// Private pads, as OmniPad's access.rs has them: invites (a code, a role, how many may use it),
+	// guests who joined with one (a pass each), and tickets, each good for one connection.
+	/** pad id -> { invites: [{ code, role, maxUses, uses }], guests: Map<pass, { role, name }> } */
+	const privates = new Map();
+	/** ticket -> { pad, role } */
+	const tickets = new Map();
+	const RANK = { viewer: 1, editor: 2 };
+	const guestOf = (padId, req) => privates.get(padId)?.guests.get(String(req.headers["x-pad-pass"] ?? ""));
+	const readBody = (req, then) => {
+		const chunks = [];
+		req.on("data", (c) => chunks.push(c));
+		req.on("end", () => {
+			try {
+				then(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
+			} catch {
+				then(undefined);
+			}
+		});
 	};
 	const newBoard = (name, content) => ({ id: crypto.randomBytes(8).toString("hex").slice(0, 10), name, kind: "drawio", created_at: new Date().toISOString(), revision: 0, snapshot: { revision: 0, content }, patches: [], askedAt: 0, locks: new Map(), lockSeq: 0, presence: new Map(), epochs: new Map(), open: new Set() });
 	const list = (pad) => [...pad.boards.values()].map((b) => ({ id: b.id, name: b.name, kind: b.kind, created_at: b.created_at }));
@@ -184,9 +204,40 @@ async function startBoardRelay(options = {}) {
 			});
 			return;
 		}
+		const padCall = /^\/api\/pads\/([A-Za-z0-9_-]{1,64})\/(join|ticket)$/.exec(url.pathname);
 		if (boards && req.method === "GET") {
 			if (ended.has(boards[1])) return json(res, 404, { error: "not found" });
+			if (privates.has(boards[1]) && !guestOf(boards[1], req)) return json(res, 403, { error: "This pad is private. Ask its owner for an invite link." });
 			return json(res, 200, pads.has(boards[1]) ? list(pads.get(boards[1])) : []);
+		}
+		if (padCall && req.method === "POST" && padCall[2] === "ticket") {
+			const id = padCall[1];
+			if (ended.has(id)) return json(res, 403, { error: "This shared board has ended. Ask whoever shared it for a new link." });
+			if (!privates.has(id)) return json(res, 200, { ticket: null, role: "editor", locked: false });
+			const guest = guestOf(id, req);
+			if (!guest) return json(res, 403, { error: "This pad is private. Ask its owner for an invite link." });
+			const ticket = crypto.randomBytes(18).toString("base64url");
+			tickets.set(ticket, { pad: id, role: guest.role });
+			return json(res, 200, { ticket, role: guest.role, locked: true });
+		}
+		if (padCall && req.method === "POST" && padCall[2] === "join") {
+			return readBody(req, (body) => {
+				const access = privates.get(padCall[1]);
+				if (!body || typeof body.code !== "string") return json(res, 400, { error: "Request body deserialize error" });
+				const invite = access?.invites.find((i) => i.code === body.code.trim());
+				if (!invite) return json(res, 400, { error: "This invite link is not valid" });
+				if (invite.maxUses && invite.uses >= invite.maxUses) return json(res, 400, { error: "This invite link has expired or been used up" });
+				const held = guestOf(padCall[1], req);
+				if (held && RANK[held.role] >= RANK[invite.role]) return json(res, 200, { role: held.role });
+				invite.uses++;
+				if (held) {
+					held.role = invite.role;
+					return json(res, 200, { role: invite.role });
+				}
+				const pass = `rpg_${crypto.randomBytes(24).toString("base64url")}`;
+				access.guests.set(pass, { role: invite.role, name: String(body.name ?? "").slice(0, 60) });
+				return json(res, 200, { role: invite.role, pass });
+			});
 		}
 		if (live && req.method === "DELETE") {
 			const pad = pads.get(live[1]);
@@ -211,6 +262,17 @@ async function startBoardRelay(options = {}) {
 		if (!m || !key || ended.has(m[1])) {
 			raw.end("HTTP/1.1 404 Not Found\r\n\r\n");
 			return;
+		}
+		// (a private pad is opened with a ticket, which works once)
+		let role = "editor";
+		if (privates.has(m[1])) {
+			const ticket = tickets.get(url.searchParams.get("ticket") ?? "");
+			tickets.delete(url.searchParams.get("ticket") ?? "");
+			if (!ticket || ticket.pad !== m[1]) {
+				raw.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+				return;
+			}
+			role = ticket.role;
 		}
 		const pad = padOf(m[1]);
 		const accept = crypto.createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
@@ -279,6 +341,12 @@ async function startBoardRelay(options = {}) {
 			if (kind === "BoardClose") return leave(board);
 			if (kind === "BoardPatch") {
 				const { base, epoch, patch, checksum } = body;
+				if (role === "viewer") {
+					board.epochs.set(me.id, (Number(epoch) || 0) + 1);
+					socket.send({ BoardRejected: { board: board.id, reason: "read-only" } });
+					socket.send(stateOf(board));
+					return socket.send(locksOf(board));
+				}
 				// (made before this connection last started over: dropped without a word)
 				if ((Number(epoch) || 0) < (board.epochs.get(me.id) ?? 0)) return;
 				const refuse = (reason, keys) => {
@@ -304,6 +372,7 @@ async function startBoardRelay(options = {}) {
 				}
 			} else if (kind === "BoardSnapshot") {
 				const { revision, content, epoch } = body;
+				if (role === "viewer") return;
 				// taken only from someone in step, and while nobody else holds a shape (or the list has grown long)
 				if (typeof content !== "string" || content.length > MAX_SNAPSHOT || (Number(epoch) || 0) < (board.epochs.get(me.id) ?? 0) || revision !== board.revision) return;
 				if (othersHold(board) && board.patches.length <= takeAnywayAt) return;
@@ -314,7 +383,8 @@ async function startBoardRelay(options = {}) {
 			} else if (kind === "BoardPresence") {
 				const presence = body.presence && typeof body.presence === "object" ? body.presence : {};
 				// what someone has selected is held for them: a free shape becomes theirs, someone else's stays
-				const wanted = new Set((Array.isArray(presence.selected) ? presence.selected : []).filter((k) => typeof k === "string" && k.length <= 300).slice(0, 500));
+				// (viewers hold nothing)
+				const wanted = new Set((role !== "viewer" && Array.isArray(presence.selected) ? presence.selected : []).filter((k) => typeof k === "string" && k.length <= 300).slice(0, 500));
 				let changed = false;
 				for (const [k, holder] of [...board.locks]) {
 					if (holder === me.id && !wanted.has(k)) {
@@ -350,6 +420,29 @@ async function startBoardRelay(options = {}) {
 		pads,
 		ended,
 		board: boardAt,
+		/** Puts a board in a pad, as someone in OmniPad adds a tab. Returns its id. */
+		addBoard: (padId, name, content = "", kind = "drawio") => {
+			const board = { ...newBoard(name, content), kind };
+			padOf(padId).boards.set(board.id, board);
+			return board.id;
+		},
+		/** Makes a pad private, as its owner does in OmniPad. */
+		makePrivate: (padId) => {
+			if (!privates.has(padId)) privates.set(padId, { invites: [], guests: new Map() });
+		},
+		/** An invite to a private pad: returns its code. */
+		invite: (padId, { role = "editor", maxUses = 0 } = {}) => {
+			const code = `rpi_${crypto.randomBytes(18).toString("base64url")}`;
+			privates.get(padId).invites.push({ code, role, maxUses, uses: 0 });
+			return code;
+		},
+		/** How a private pad's invites and guests stand. */
+		access: (padId) => {
+			const a = privates.get(padId);
+			return a && { guests: a.guests.size, uses: a.invites.map((i) => i.uses) };
+		},
+		/** Removes every guest of a pad: their passes stop working. */
+		removeGuests: (padId) => privates.get(padId)?.guests.clear(),
 		stats: (link) => {
 			const b = boardAt(link);
 			return b && { revision: b.revision, snapshot: b.snapshot.revision, snapshots: b.snapshots ?? 0, patches: b.patches.length, people: b.open.size, locks: Object.fromEntries(b.locks) };

@@ -1,4 +1,4 @@
-import { boardLink, parseBoardLink, socketUrl, type BoardLink, type ClientMessage, type ServerMessage } from "./protocol";
+import { boardLink, parseBoardLink, socketUrl, type BoardLink, type ClientMessage, type PadLink, type ServerMessage } from "./protocol";
 
 /**
  * The board itself: the calls that make and end one, and the socket to the pad it is in. See
@@ -7,6 +7,9 @@ import { boardLink, parseBoardLink, socketUrl, type BoardLink, type ClientMessag
  */
 
 export class BoardError extends Error {}
+
+/** The diagram is in a private pad, and nothing held here lets this person in: an invite is needed. */
+export class NeedsInvite extends BoardError {}
 
 /** The most of an answer that is read: what these calls are answered with is a few lines. */
 const MAX_ANSWER = 1024 * 1024;
@@ -91,14 +94,129 @@ export async function createBoard(server: string, board: { title: string; xml: s
 	return { link, ownerKey: made.owner_key, ...(publicLink ? { publicLink } : {}) };
 }
 
+/**
+ * Passes to private pads, for as long as the app runs. OmniPad gives a guest one when they join
+ * with an invite; it is what lets them in again (a ticket for each connection) without using the
+ * invite up once more. It is a secret: kept in memory only, never written, logged, shown or sent
+ * to an agent, and sent only to the server that gave it, for the pad it is for.
+ */
+const passes = new Map<string, string>();
+const passKey = (p: PadLink) => `${p.server} ${p.pad}`;
+
+/** Whether this app holds a pass to a pad (tests look). */
+export function holdsPass(p: PadLink): boolean {
+	return passes.has(passKey(p));
+}
+
+/** Lets go of every pass (tests start over with this). */
+export function forgetPasses(): void {
+	passes.clear();
+}
+
+function padHeaders(p: PadLink): Record<string, string> {
+	const pass = passes.get(passKey(p));
+	return pass ? { "x-pad-pass": pass } : {};
+}
+
+/** What a server says went wrong, as a line that can be shown: its own words, kept short and plain. */
+function said(json: any): string | undefined {
+	const text = typeof json?.error === "string" ? json.error.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 200) : "";
+	return text || undefined;
+}
+
+export interface PadBoard {
+	id: string;
+	name: string;
+	kind: string;
+}
+
+/**
+ * A pad's boards: "private" when the pad is private and nothing held here lets this person in,
+ * "gone" when it is not there (a shared board that has ended).
+ */
+export async function padBoards(p: PadLink): Promise<PadBoard[] | "private" | "gone"> {
+	const res = await call(`${p.server}/api/pads/${p.pad}/boards`, { method: "GET", headers: padHeaders(p) });
+	if (res.status === 404) return "gone";
+	if (res.status === 401 || res.status === 403) return "private";
+	if (!res.ok) throw new BoardError(`The OmniPad server would not say what is in the pad (${res.status}).`);
+	if (!Array.isArray(res.json)) throw new BoardError("The OmniPad server's answer was not a list of boards.");
+	return res.json
+		.filter((b: any) => typeof b?.id === "string" && b.id.length <= 64)
+		.slice(0, 100)
+		.map((b: any) => ({ id: b.id, name: typeof b.name === "string" && b.name.trim() ? b.name.trim().slice(0, 80) : "Untitled", kind: String(b.kind ?? "") }));
+}
+
 /** Whether a board is there to join. */
 export async function boardExists(link: BoardLink): Promise<boolean> {
-	const res = await call(`${link.server}/api/pads/${link.pad}/boards`, { method: "GET" });
-	if (res.status === 404) return false;
-	if (res.status === 401 || res.status === 403) throw new BoardError("That shared diagram is in a private pad, which OmniDraw cannot open yet.");
-	if (!res.ok) throw new BoardError(`The OmniPad server would not say whether the diagram is still shared (${res.status}).`);
-	const boards: any = res.json;
-	return Array.isArray(boards) && boards.some((b) => b?.id === link.board);
+	const boards = await padBoards(link);
+	if (boards === "gone") return false;
+	if (boards === "private") throw new NeedsInvite("That diagram is in a private pad. Paste the invite link or code its owner gave you.");
+	return boards.some((b) => b.id === link.board);
+}
+
+/**
+ * Uses an invite to a private pad. A guest gets a pass, kept here (see `passes`); someone who is
+ * already in keeps what they have. The role is what the invite gives: editor or viewer.
+ */
+export async function joinPad(p: PadLink, code: string, name: string): Promise<{ role: "editor" | "viewer" }> {
+	const res = await call(`${p.server}/api/pads/${p.pad}/join`, {
+		method: "POST",
+		headers: { "content-type": "application/json", ...padHeaders(p) },
+		body: JSON.stringify({ code, name: name.slice(0, 60) || undefined }),
+	});
+	if (res.status === 404 || res.status === 405) throw new BoardError("That server cannot let anyone into a private pad: it has no invites.");
+	if (res.status === 429 || res.status === 503) throw new BoardError("The OmniPad server is not taking invites from here just now. Try again in a few minutes.");
+	if (!res.ok) throw new BoardError(`That invite did not work${said(res.json) ? `: ${said(res.json)}` : ` (${res.status})`}`);
+	const pass = res.json?.pass;
+	if (typeof pass === "string" && pass.length <= 256 && /^[\x21-\x7e]+$/.test(pass)) passes.set(passKey(p), pass);
+	return { role: res.json?.role === "viewer" ? "viewer" : "editor" };
+}
+
+/**
+ * A ticket for one connection to a private pad, asked for with the pass held for it (none: the
+ * pad is open to this person as it is, and needs none). It works once and for a minute, so it is
+ * asked for just before the connection is made. A pass that no longer works is let go of.
+ */
+export async function padTicket(p: PadLink): Promise<{ ticket?: string; role: "editor" | "viewer" }> {
+	if (!passes.has(passKey(p))) return { role: "editor" };
+	const res = await call(`${p.server}/api/pads/${p.pad}/ticket`, { method: "POST", headers: padHeaders(p) });
+	if (res.status === 401 || res.status === 403) {
+		passes.delete(passKey(p));
+		throw new NeedsInvite("You are no longer let into that private pad (its owner may have removed you). Paste a new invite link or code.");
+	}
+	if (res.status === 404) throw new BoardError("That link leads to no shared diagram: sharing was stopped, or the link is not whole.");
+	if (!res.ok) throw new BoardError(`The OmniPad server would not open the pad (${res.status}).`);
+	const ticket = typeof res.json?.ticket === "string" && res.json.ticket.length <= 512 ? res.json.ticket : undefined;
+	return { ...(ticket ? { ticket } : {}), role: res.json?.role === "viewer" ? "viewer" : "editor" };
+}
+
+/**
+ * Works out the board to join, letting this person into its pad first when the pad is private:
+ * with the pass held for it, or else with the invite given (`code`). Without a board (an invite
+ * link names only the pad), the pad's diagram, or `choices` when it has more than one.
+ */
+export async function findBoard(where: { pad: PadLink; board?: string; code?: string; name: string }): Promise<{ link: BoardLink } | { choices: PadBoard[] }> {
+	const { pad, board, code } = where;
+	const gone = "That link leads to no shared diagram: sharing was stopped, or the link is not whole.";
+	let boards = await padBoards(pad);
+	if (boards === "private") {
+		const had = holdsPass(pad);
+		// (a pass that is refused no longer works: whoever let this person in has taken it back)
+		passes.delete(passKey(pad));
+		if (!code) throw new NeedsInvite(had ? "You are no longer let into that private pad (its owner may have removed you). Paste a new invite link or code." : "That diagram is in a private pad. Paste the invite link or code its owner gave you.");
+		await joinPad(pad, code, where.name);
+		boards = await padBoards(pad);
+		if (boards === "private") throw new BoardError("The invite was taken, but the pad still would not open. Ask its owner for a new one.");
+	}
+	if (boards === "gone") throw new BoardError(gone);
+	const diagrams = boards.filter((b) => b.kind === "drawio");
+	if (board) {
+		if (!diagrams.some((b) => b.id === board)) throw new BoardError(gone);
+		return { link: { ...pad, board } };
+	}
+	if (diagrams.length === 1) return { link: { ...pad, board: diagrams[0].id } };
+	if (diagrams.length === 0) throw new BoardError("There is no diagram in that pad to join right now. OmniDraw joins a pad's Structured tabs; ask its owner to open one.");
+	return { choices: diagrams };
 }
 
 /** Ends a shared board, and with it the pad it was given: everyone on it is told. Only who shared it can. */
@@ -113,11 +231,13 @@ export interface BoardSocket {
 }
 
 /**
- * Opens the socket to a board's pad. `onMessage` gets what the pad says; `onEnd` is called once when
- * the connection is gone for any reason other than `close()` here.
+ * Opens the socket to a board's pad (a private pad's with a ticket from `padTicket`). `onMessage`
+ * gets what the pad says; `onEnd` is called once when the connection is gone for any reason other
+ * than `close()` here.
  */
-export function openBoard(link: BoardLink, handlers: { onOpen(): void; onMessage(msg: ServerMessage): void; onEnd(why: string): void }): BoardSocket {
-	const ws = new WebSocket(socketUrl(link));
+export function openBoard(link: BoardLink, handlers: { onOpen(): void; onMessage(msg: ServerMessage): void; onEnd(why: string): void }, ticket?: string): BoardSocket {
+	// (with a ticket the address is a secret: it is not kept, logged or shown)
+	const ws = new WebSocket(socketUrl(link, ticket));
 	let done = false;
 	const end = (why: string) => {
 		if (done) return;

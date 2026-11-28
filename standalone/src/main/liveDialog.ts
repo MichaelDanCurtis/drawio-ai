@@ -1,8 +1,9 @@
 import { BrowserWindow, clipboard, ipcMain, nativeTheme, shell } from "electron";
 import * as path from "path";
 import { DiagramWindow } from "./diagramWindow";
+import { findBoard, NeedsInvite } from "./live/connection";
 import { personColor } from "./live/liveShare";
-import { parseBoardLink, serverOrigin } from "./live/protocol";
+import { parseBoardLink, parseInvite, serverOrigin } from "./live/protocol";
 import { paths } from "./paths";
 import { onSettingsChanged, settings, updateSettings } from "./settings";
 import type { StaticServer } from "./staticServer";
@@ -18,6 +19,10 @@ export class LiveDialog {
 	private static mode: "share" | "join" = "share";
 	private static busy: string | undefined;
 	private static error: string | undefined;
+	/** Joining: the pad is private, and an invite is asked for. (The invite itself is never posted back to the page.) */
+	private static needInvite = false;
+	/** Joining through an invite to a pad with more than one diagram: which one. */
+	private static choices: { id: string; name: string }[] | undefined;
 	private static installed = false;
 	private static server: StaticServer;
 
@@ -27,6 +32,8 @@ export class LiveDialog {
 		LiveDialog.target = target;
 		LiveDialog.mode = target ? mode : "join";
 		LiveDialog.error = undefined;
+		LiveDialog.needInvite = false;
+		LiveDialog.choices = undefined;
 		if (LiveDialog.win && !LiveDialog.win.isDestroyed()) {
 			LiveDialog.win.focus();
 			LiveDialog.post();
@@ -92,6 +99,8 @@ export class LiveDialog {
 			live: live ? { role: live.role, url: live.url, me: live.me, people: live.people().map((p) => ({ name: p.name, color: personColor(p.hue) })) } : undefined,
 			busy: LiveDialog.busy,
 			error: LiveDialog.error,
+			needInvite: LiveDialog.needInvite,
+			choices: LiveDialog.choices,
 			matrix: s.appearance.matrix,
 		};
 	}
@@ -133,13 +142,37 @@ export class LiveDialog {
 				break;
 			}
 			case "join": {
-				const link = String(msg.link ?? "").trim();
+				const text = String(msg.link ?? "").trim();
+				const inviteText = String(msg.invite ?? "").trim();
+				const chosen = typeof msg.board === "string" ? msg.board : undefined;
 				await LiveDialog.working("Joining…", async () => {
-					if (!parseBoardLink(link)) throw new Error("That is not a link to a shared diagram. It looks like https://…/b/… and comes from whoever pressed Go live.");
+					LiveDialog.choices = undefined;
+					// What can be pasted: a link to a shared diagram, or an invite to a private pad (the link
+					// OmniPad gives out, which names the pad and not a diagram). The invite can also go in
+					// a field of its own, the link or just its code, once a pad is found to be private.
+					const link = parseBoardLink(text);
+					const invite = link ? undefined : parseInvite(text);
+					const pad = link ? { server: link.server, pad: link.pad } : invite?.pad;
+					if (!pad) throw new Error("That is not a link to a shared diagram. It looks like https://…/b/… and comes from whoever pressed Go live, or https://…/?invite=… for a private pad.");
+					const more = inviteText ? parseInvite(inviteText) : undefined;
+					if (inviteText && !more) throw new Error("That is not an invite. It is a link like https://…/?invite=…#…, or the code in it.");
+					if (more?.pad && (more.pad.server !== pad.server || more.pad.pad !== pad.pad)) throw new Error("That invite is to another pad than the link is.");
 					updateSettings({ sharing: { ...settings().sharing, name } });
-					const w = await DiagramWindow.join(LiveDialog.server, link, name);
-					LiveDialog.target = w;
-					LiveDialog.mode = "share";
+					try {
+						const found = await findBoard({ pad, board: link?.board ?? chosen, code: invite?.code ?? more?.code, name });
+						if ("choices" in found) {
+							LiveDialog.needInvite = false;
+							LiveDialog.choices = found.choices.map((b) => ({ id: b.id, name: b.name }));
+							return;
+						}
+						const w = await DiagramWindow.join(LiveDialog.server, found.link, name);
+						LiveDialog.target = w;
+						LiveDialog.mode = "share";
+						LiveDialog.needInvite = false;
+					} catch (e) {
+						if (e instanceof NeedsInvite) LiveDialog.needInvite = true;
+						throw e;
+					}
 				});
 				break;
 			}
@@ -158,6 +191,7 @@ export class LiveDialog {
 			case "mode":
 				if (msg.mode === "share" || msg.mode === "join") LiveDialog.mode = LiveDialog.target ? msg.mode : "join";
 				LiveDialog.error = undefined;
+				LiveDialog.choices = undefined;
 				LiveDialog.post();
 				break;
 			case "close":
