@@ -204,11 +204,7 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 			await runPresent(w, config, log);
 		} else if (config.map) {
 			await runMap(w, config, log);
-		} else if (!config.agent) {
-			// (the plain run: no agent, nothing else asked for)
-			await runNotes(w, config, log);
-		}
-		if (config.agent) {
+		} else if (config.agent) {
 			let clicker: NodeJS.Timeout | undefined;
 			if (config.clickAllowAll) {
 				clicker = setInterval(() => {
@@ -257,6 +253,9 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 				await diagnose("after accept");
 			}
 			await new Promise((r) => setTimeout(r, 1500)); // let the editor repaint
+		} else {
+			// (the plain run: no agent, nothing else asked for)
+			await runNotes(w, server, config, log);
 		}
 		const model2 = JSON.parse((await rpc("tools/call", { name: "drawio_get_diagram", arguments: {} })).result.content[0].text);
 		log("cellsAfter", model2.totalCells);
@@ -1559,7 +1558,7 @@ async function runPolish(w: DiagramWindow, server: StaticServer, config: E2eConf
  * Notes left on the diagram, as an agent reaches them: kept in a hidden, locked layer of the
  * page, apart from everything the other tools read, change, export and review.
  */
-async function runNotes(w: DiagramWindow, config: E2eConfig, log: (k: string, v: unknown) => void): Promise<void> {
+async function runNotes(w: DiagramWindow, server: StaticServer, config: E2eConfig, log: (k: string, v: unknown) => void): Promise<void> {
 	const call = async (name: string, args: unknown) => {
 		const r = await w.callTool(name, args);
 		return { failed: !!r.isError, text: String(r.text ?? "") };
@@ -1599,6 +1598,11 @@ async function runNotes(w: DiagramWindow, config: E2eConfig, log: (k: string, v:
 	const withNew = await json("drawio_get_diagram", {});
 	const drawn = withNew.cells.find((c: any) => c.label === "drawn after the note");
 	if (!drawn || drawn.layer === added.id || withNew.cells.some((c: any) => c.label === "smuggled") || !withNew.cells.some((c: any) => c.label === "kept")) fail(`a new shape or pasted XML went wrong around the notes layer: ${JSON.stringify(pasted)}`);
+	// (a note selected by hand, with its layer shown and unlocked, is not read as part of the selection)
+	await ed.executeJavaScript(`(() => { const g = hediet_DbgUi.editor.graph; const m = g.getModel(); const l = m.getRoot().children.slice(-1)[0]; m.setVisible(l, true); m.setStyle(l, ""); g.setSelectionCells([m.getCell(${JSON.stringify(added.id)}), m.getCell(${JSON.stringify(shape.id)})]); })()`);
+	const picked = await json("drawio_get_diagram", { scope: "selection" });
+	await ed.executeJavaScript(`(() => { const g = hediet_DbgUi.editor.graph; const m = g.getModel(); const l = m.getRoot().children.slice(-1)[0]; g.clearSelection(); m.setStyle(l, "locked=1;"); m.setVisible(l, false); })()`);
+	if (picked.selection.includes(added.id) || picked.cells.some((c: any) => c.id === added.id) || !picked.selection.includes(shape.id)) fail(`a selected note was read as part of the selection: ${JSON.stringify(picked.selection)}`);
 	const xml = await call("drawio_get_xml", {});
 	if (!/^<!-- The layer marked drawaiNotes="1" holds notes people left/.test(xml.text)) fail("drawio_get_xml does not say what the notes layer is");
 	const svg = await exportDiagram(w.client, "svg", path.join(config.out, "notes.drawio.svg"));
@@ -1609,12 +1613,29 @@ async function runNotes(w: DiagramWindow, config: E2eConfig, log: (k: string, v:
 	// A review open: adding a note is no AI change, and Reject leaves the note
 	await w.client.aiResolveReview("accept");
 	await json("drawio_apply_operations", { ops: [{ op: "addShape", label: "pending AI shape", x: 300, y: 300, width: 120, height: 40 }] });
-	const second = (await json("drawio_add_note", { text: "Left during a review", x: 20, y: 400 })).added;
+	const second = (await json("drawio_add_note", { text: "Left during a review: A & B, not <C>", x: 20, y: 400 })).added;
+	if (second.text !== "Left during a review: A & B, not <C>") fail(`a note's text did not come back as it was written: ${second.text}`);
 	w.client.aiResolveReview("reject");
 	await new Promise((r) => setTimeout(r, 800));
 	const rejected = await json("drawio_get_diagram", {});
 	const notesNow = (await json("drawio_get_notes", {})).notes;
 	if (rejected.cells.some((c: any) => c.label === "pending AI shape") || notesNow.length !== 2 || !notesNow.some((n: any) => n.id === second.id)) fail(`Reject took a note with it, or left the AI's shape: ${JSON.stringify(notesNow.map((n: any) => n.text))}`);
+
+	// While the editor is locked (a shared diagram being brought up to date), notes are read but not changed
+	await ed.executeJavaScript(`hediet_DbgUi.editor.graph.setEnabled(false)`);
+	const locked = await call("drawio_add_note", { text: "while locked" });
+	const lockedList = await call("drawio_get_notes", {});
+	await ed.executeJavaScript(`hediet_DbgUi.editor.graph.setEnabled(true)`);
+	if (!locked.failed || !/cannot be changed right now/.test(locked.text) || lockedList.failed) fail(`a note was changed in a locked editor: ${locked.text}`);
+
+	// Two notes layers (two people left a page's first note at once): both are read, and the next note puts them together
+	await ed.executeJavaScript(`(() => { const m = hediet_DbgUi.editor.graph.getModel(); const doc = mxUtils.createXmlDocument(); const v = doc.createElement("object"); v.setAttribute("label", "Notes"); v.setAttribute("drawaiNotes", "1"); const l = new mxCell(v); l.setStyle("locked=1;"); const nv = doc.createElement("object"); nv.setAttribute("label", "from the other person"); nv.setAttribute("drawaiNote", "1"); const n = new mxCell(nv, new mxGeometry(0, 600, 200, 60), "shape=note;"); n.setVertex(true); m.beginUpdate(); try { m.add(m.getRoot(), l); m.setVisible(l, false); m.add(l, n); } finally { m.endUpdate(); } })()`);
+	const twoLayers = (await json("drawio_get_notes", {})).notes;
+	const third = (await json("drawio_add_note", { text: "after both", x: 0, y: 700 })).added;
+	const merged = await ed.executeJavaScript(`hediet_DbgUi.editor.graph.getModel().getRoot().children.filter((l) => l.value && l.value.getAttribute && l.value.getAttribute("drawaiNotes") === "1").map((l) => (l.children || []).length)`);
+	if (!twoLayers.some((n: any) => n.text === "from the other person") || merged.length !== 1 || merged[0] !== 4) fail(`two notes layers were not read, or not put together: ${JSON.stringify({ read: twoLayers.map((n: any) => n.text), merged })}`);
+	await ed.executeJavaScript(`(() => { const m = hediet_DbgUi.editor.graph.getModel(); for (const t of ["from the other person", ${JSON.stringify("after both")}]) { const l = m.getRoot().children.find((c) => c.value && c.value.getAttribute && c.value.getAttribute("drawaiNotes") === "1"); const n = l.children.find((c) => c.value.getAttribute("label") === t); if (n) m.remove(n); } })()`);
+	if (!third.id) fail("the note after both was not left");
 
 	// Resolving: faded, out of the open list, kept with what was done
 	const resolved = (await json("drawio_resolve_note", { id: added.id, resolution: "Renamed it." })).resolved;
@@ -1635,7 +1656,23 @@ async function runNotes(w: DiagramWindow, config: E2eConfig, log: (k: string, v:
 	await json("drawio_pages", { action: "select", page: before.page.id });
 	await json("drawio_pages", { action: "delete", page: copied.id });
 	if (!fromAfar.failed || !/is on the page/.test(fromAfar.text)) fail(`a note on another page was resolved from here: ${fromAfar.text}`);
-	log("notes", { left: 2, resolved: 1, layerOnTop: true, hiddenFromTools: true, svgBytes: svg.bytes, keptThroughReject: true });
+	// draw.io's own Duplicate (the page tab's menu) copies no notes either
+	const ownCopy = await ed.executeJavaScript(`(() => { const ui = hediet_DbgUi; const p = ui.duplicatePage(ui.currentPage, "Own copy"); ui.updatePageRoot(p); const l = p.root.children.find((c) => c.value && c.value.getAttribute && c.value.getAttribute("drawaiNotes") === "1"); return { id: p.getId(), notes: l ? l.children ? l.children.length : 0 : -1 }; })()`);
+	await json("drawio_pages", { action: "select", page: before.page.id });
+	await json("drawio_pages", { action: "delete", page: ownCopy.id });
+	if (ownCopy.notes !== -1) fail(`draw.io's Duplicate copied the notes: ${JSON.stringify(ownCopy)}`);
+
+	// Persistent: the diagram saved and opened again has its notes, the layer as it was, and draws elsewhere
+	const again = await DiagramWindow.open(server, undefined, { xml: await w.client.getXml(), name: "Notes, reopened" });
+	try {
+		await again.whenLoaded();
+		const reopened = (await again.client.aiNotes({ op: "list", includeResolved: true })).notes;
+		const state = await again.editorView.webContents.executeJavaScript(`(() => { const g = hediet_DbgUi.editor.graph; const m = g.getModel(); const kids = m.getRoot().children; const l = kids[kids.length - 1]; const p = g.getDefaultParent(); return { last: l.value && l.value.getAttribute && l.value.getAttribute("drawaiNotes"), visible: m.isVisible(l), locked: /locked=1/.test(m.getStyle(l) || ""), drawsOnNotes: p === l }; })()`);
+		if (reopened.length !== 2 || reopened.filter((n) => n.resolved).length !== 1 || state.last !== "1" || state.visible || !state.locked || state.drawsOnNotes) fail(`notes did not come back as they were: ${JSON.stringify({ notes: reopened.length, state })}`);
+	} finally {
+		again.win.destroy();
+	}
+	log("notes", { left: 2, resolved: 1, layerOnTop: true, hiddenFromTools: true, svgBytes: svg.bytes, keptThroughReject: true, ownDuplicateCopiesNone: true, reopened: true });
 }
 
 async function rpcTool(w: DiagramWindow, name: string, args: unknown): Promise<unknown> {

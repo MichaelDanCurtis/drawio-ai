@@ -35,6 +35,25 @@ Draw.loadPlugin((ui: any) => {
 	// review that goes through it.
 	const notes = createNotes({ ui, plainLabel, escapeHtml, pageRoot, allPages, pageName: (p: any) => pageName(p) });
 
+	// draw.io's own Duplicate of a page (its tab's menu) copies the diagram, not the notes left on
+	// it, as drawio_pages duplicate does (clonePage).
+	let duplicating = 0;
+	const uiDuplicatePage = ui.duplicatePage;
+	ui.duplicatePage = function (...args: any[]) {
+		duplicating++;
+		try {
+			return uiDuplicatePage.apply(this, args);
+		} finally {
+			duplicating--;
+		}
+	};
+	const uiInsertPage = ui.insertPage;
+	ui.insertPage = function (page: any, ...rest: any[]) {
+		// (the copy is not in the model yet: changing it is changing nothing anyone sees)
+		if (duplicating && page?.root) for (const l of [...(page.root.children ?? [])]) if (notes.isNotesLayer(l)) page.root.remove(page.root.getIndex(l));
+		return uiInsertPage.call(this, page, ...rest);
+	};
+
 	function isLayer(cell: any, root = model.getRoot()): boolean {
 		return cell != null && model.getParent(cell) === root;
 	}
@@ -189,7 +208,8 @@ Draw.loadPlugin((ui: any) => {
 		const root = current ? model.getRoot() : pageRoot(page);
 		const cells = allCells(root);
 		// Only the page shown has a selection.
-		const selection: any[] = current ? graph.getSelectionCells() : [];
+		// (a note someone selected, with the notes layer shown and unlocked, is not part of it either)
+		const selection: any[] = current ? graph.getSelectionCells().filter((c: any) => !notes.inNotes(c)) : [];
 		const selectedIds = new Set(selection.map((c) => c.id));
 
 		let included: { cell: any; context: boolean }[];

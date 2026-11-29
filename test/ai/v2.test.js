@@ -104,6 +104,24 @@ test("template profile: palette, fonts, edges, shapes, title/legend from compres
 	assert.equal(p.hasLegend, true);
 });
 
+test("notes left on a diagram, and their layer, are told apart from its cells (drawio_search_diagrams leaves them out)", () => {
+	const cells = profile.parseCells(
+		'<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
+			'<mxCell id="a" value="API" vertex="1" parent="1"><mxGeometry width="80" height="40" as="geometry"/></mxCell>' +
+			'<object id="n" label="Notes" drawaiNotes="1"><mxCell style="locked=1;" parent="0" visible="0"/></object>' +
+			'<object id="n1" label="Rename the API" drawaiNote="1" noteTargets="a"><mxCell vertex="1" parent="n"><mxGeometry width="200" height="80" as="geometry"/></mxCell></object>' +
+			"</root></mxGraphModel>"
+	);
+	assert.deepEqual(cells.map((c) => [c.id, !!c.note]), [["0", false], ["1", false], ["a", false], ["n", true], ["n1", true]]);
+	// (nor are they part of a design template's look: the sticky note's colours and size are not the diagram's)
+	const xml = (note) =>
+		'<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
+		'<mxCell id="a" value="API" style="fillColor=#dae8fc;" vertex="1" parent="1"><mxGeometry width="80" height="40" as="geometry"/></mxCell>' +
+		(note ? '<object id="n" label="Notes" drawaiNotes="1"><mxCell style="locked=1;" parent="0" visible="0"/></object><object id="n1" label="Rename it" drawaiNote="1"><mxCell style="shape=note;fillColor=#fff2cc;fontSize=12;" vertex="1" parent="n"><mxGeometry width="200" height="80" as="geometry"/></mxCell></object>' : "") +
+		"</root></mxGraphModel>";
+	assert.deepEqual(profile.extractProfile({ diagrams: [xml(true)], libraries: [] }), profile.extractProfile({ diagrams: [xml(false)], libraries: [] }));
+});
+
 test("template sources: .drawio.svg content, docx (stored and deflated) and pdf text", () => {
 	const svg = `<svg xmlns="http://www.w3.org/2000/svg" content="${DRAWIO.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}"><g/></svg>`;
 	assert.equal(profile.diagramPages(svg).length, 2);

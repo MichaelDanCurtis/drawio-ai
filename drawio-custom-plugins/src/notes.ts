@@ -45,24 +45,37 @@ export function createNotes(host: NotesHost) {
 		return utils.isNode(v) && v.hasAttribute(name) ? v.getAttribute(name) : undefined;
 	};
 
-	function isNotesLayer(cell: any): boolean {
-		return cell != null && attr(cell, NOTES_LAYER_ATTR) === "1" && model.getParent(cell) === rootOf(cell);
+	/**
+	 * The page's notes layers: each layer marked as one. There is one, unless two people on a
+	 * shared diagram (Go live) left the page's first note at the same moment: both layers are read,
+	 * and the next note left there puts them together (ensureLayer).
+	 */
+	function notesLayers(root: any): any[] {
+		return (root?.children ?? []).filter((l: any) => attr(l, NOTES_LAYER_ATTR) === "1");
 	}
 
-	function rootOf(cell: any): any {
-		let c = cell;
-		while (c && c.parent) c = c.parent;
-		return c;
+	function notesLayer(root: any): any | undefined {
+		return notesLayers(root)[0];
+	}
+
+	function isNotesLayer(cell: any): boolean {
+		const root = cell?.parent;
+		return root != null && root.parent == null && attr(cell, NOTES_LAYER_ATTR) === "1";
+	}
+
+	/** A note's text: its label is HTML (escaped text, lines as <br>), always read as such. */
+	function noteText(cell: any): string {
+		const v = model.getValue(cell);
+		const raw = utils.isNode(v) ? v.getAttribute("label") || "" : String(v ?? "");
+		const doc = new DOMParser().parseFromString(raw.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(div|p|li)>/gi, "\n"), "text/html");
+		return (doc.body.textContent || "").replace(/\u00a0/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 	}
 
 	/** Whether a cell is the notes layer or in it. */
 	function inNotes(cell: any): boolean {
-		for (let c = cell; c != null; c = c.parent) if (attr(c, NOTES_LAYER_ATTR) === "1" && c.parent && !c.parent.parent) return true;
-		return false;
-	}
-
-	function notesLayer(root: any): any | undefined {
-		return (root?.children ?? []).find((l: any) => attr(l, NOTES_LAYER_ATTR) === "1");
+		let c = cell;
+		while (c?.parent?.parent) c = c.parent;
+		return isNotesLayer(c);
 	}
 
 	function clean(text: unknown, max: number): string {
@@ -117,7 +130,7 @@ export function createNotes(host: NotesHost) {
 			id: cell.id,
 			page: page?.getId?.() ?? "",
 			pageName: page ? host.pageName(page) : "",
-			text: host.plainLabel(cell),
+			text: noteText(cell),
 			targets,
 			at: { x: Math.round(g?.x ?? 0), y: Math.round(g?.y ?? 0) },
 		};
@@ -156,8 +169,7 @@ export function createNotes(host: NotesHost) {
 
 	function notesOf(page: any): AiNote[] {
 		const root = page === ui.currentPage ? model.getRoot() : host.pageRoot(page);
-		const layer = notesLayer(root);
-		return (layer?.children ?? []).filter((c: any) => c.vertex).map((c: any) => describeNote(c, page, root));
+		return notesLayers(root).flatMap((layer) => (layer.children ?? []).filter((c: any) => c.vertex).map((c: any) => describeNote(c, page, root)));
 	}
 
 	/** Every note on every page, in page order. */
@@ -169,7 +181,7 @@ export function createNotes(host: NotesHost) {
 
 	/** How many notes a page holds, resolved ones too. */
 	function countOn(root: any): number {
-		return (notesLayer(root)?.children ?? []).filter((c: any) => c.vertex).length;
+		return notesLayers(root).reduce((n, l) => n + (l.children ?? []).filter((c: any) => c.vertex).length, 0);
 	}
 
 	function noteCell(id: string | undefined): any {
@@ -193,7 +205,12 @@ export function createNotes(host: NotesHost) {
 
 	function ensureLayer(): any {
 		const root = model.getRoot();
-		const existing = notesLayer(root);
+		const [existing, ...more] = notesLayers(root);
+		// (two made at once on a shared diagram: put together in the first)
+		for (const extra of more) {
+			for (const note of [...(extra.children ?? [])]) model.add(existing, note);
+			model.remove(extra);
+		}
 		if (existing) {
 			// (kept on top, should someone have moved it below another layer)
 			if (root.getIndex(existing) !== model.getChildCount(root) - 1) model.add(root, existing, model.getChildCount(root) - 1);
@@ -298,6 +315,8 @@ export function createNotes(host: NotesHost) {
 	/** Runs a notes action; every change is one undo step, on the page shown. */
 	function run(action: AiNotesAction): AiNotesEvent {
 		try {
+			// (the editor is locked while a shared diagram is brought up to date, or for a viewer: a change now would be lost)
+			if (action.op !== "list" && !graph.isEnabled()) throw new Error("The diagram cannot be changed right now (it is read-only, or being brought up to date with the shared diagram). Try again in a moment.");
 			switch (action.op) {
 				case "list":
 					return { event: "aiNotes", message: action, notes: list(action.includeResolved === true) };

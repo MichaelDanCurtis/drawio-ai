@@ -74,6 +74,9 @@ async function runSteps() {
 			"drawio_list_diagrams",
 			"drawio_search_diagrams",
 			"drawio_create",
+			"drawio_get_notes",
+			"drawio_add_note",
+			"drawio_resolve_note",
 		]) {
 			assert.ok(names.includes(n), `tool ${n} not registered`);
 		}
