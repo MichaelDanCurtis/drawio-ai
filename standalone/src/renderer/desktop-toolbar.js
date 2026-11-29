@@ -32,9 +32,10 @@
 
 	// The logo's menu (ui/appmenu.js): the app's menus as they are now, asked for each time it opens.
 	var appMenuReq = 0, appMenuWaits = {};
-	function openAppMenu(anchor) {
+	function openAppMenu(anchor, keyboard) {
 		window.OmniAppMenu.open({
 			anchor: anchor,
+			keyboard: !!keyboard,
 			load: function () {
 				return new Promise(function (resolve, reject) {
 					var id = ++appMenuReq;
@@ -283,8 +284,10 @@
 				dotsEl.innerHTML = [1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 2, 0, 0, 0].map(function (v) { return "<i" + (v === 1 ? " data-on" : v === 2 ? " data-signal" : "") + "></i>"; }).join("");
 			}
 			mxEvent.addListener(mark, "click", function (evt) { if (appMenu) openAppMenu(mark); else send("settings"); mxEvent.consume(evt); });
+			// (pressing it leaves the keyboard where it is: a text being edited stays the target of Edit's items)
+			mxEvent.addListener(mark, "mousedown", function (evt) { if (appMenu) evt.preventDefault(); });
 			mxEvent.addListener(mark, "keydown", function (evt) {
-				if (appMenu && (evt.key === "Enter" || evt.key === " " || evt.key === "ArrowDown")) { openAppMenu(mark); mxEvent.consume(evt); }
+				if (appMenu && (evt.key === "Enter" || evt.key === " " || evt.key === "ArrowDown")) { openAppMenu(mark, true); mxEvent.consume(evt); }
 			});
 			bar.insertBefore(mark, bar.firstChild);
 		}

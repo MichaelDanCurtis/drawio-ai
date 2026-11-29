@@ -8,7 +8,7 @@
  * the Excalidraw page. Colours are the theme's: draw.io's page has them as --drawai-*, the app's
  * pages as tokens (ui/tokens.css), and both fall back to the Omni look.
  *
- *   OmniAppMenu.open({ anchor, load: () => Promise<menus>, pick: (node) => void })
+ *   OmniAppMenu.open({ anchor, load: () => Promise<menus>, pick: (node) => void, keyboard?: boolean })
  */
 (function (root) {
 	"use strict";
@@ -17,7 +17,7 @@
 	var C = function (name, fallback) { return "var(--drawai-" + name + ", var(--" + name + ", " + fallback + "))"; };
 	var CSS = [
 		".omni-appmenu, .omni-appmenu-panel { position: fixed; z-index: 2147483100; font: 13px/1.3 'Space Grotesk', -apple-system, system-ui, sans-serif; color: " + C("ink", "light-dark(#141414, #ededed)") + "; }",
-		".omni-appmenu { display: flex; gap: 1px; padding: 4px; }",
+		".omni-appmenu { display: flex; flex-wrap: wrap; gap: 1px; padding: 4px; max-width: calc(100vw - 16px); box-sizing: border-box; }",
 		".omni-appmenu, .omni-appmenu-panel { background: " + C("surface", "light-dark(#ffffff, #0f0f0f)") + "; border: 1px solid " + C("border-strong", "light-dark(#d2cfc8, #333333)") + "; border-radius: 10px; box-shadow: 0 14px 36px rgb(0 0 0 / 20%), 0 2px 6px rgb(0 0 0 / 10%); animation: omni-appmenu-rise 160ms cubic-bezier(0.16, 0.84, 0.3, 1); }",
 		"@keyframes omni-appmenu-rise { from { opacity: 0; transform: translateY(-4px); } }",
 		"@media (prefers-reduced-motion: reduce) { .omni-appmenu, .omni-appmenu-panel { animation: none; } }",
@@ -35,7 +35,38 @@
 		".omni-appmenu-panel .sep { height: 1px; margin: 4px 6px; background: " + C("border", "light-dark(#e6e4df, #222222)") + "; }",
 	].join("\n");
 
-	var bar = null, panels = [], topButtons = [], menus = [], opts = null, openIndex = -1, loading = 0;
+	var bar = null, panels = [], topButtons = [], menus = [], opts = null, openIndex = -1, loading = 0, before = null;
+
+	/** What had the keyboard when the menu opened (inside shadow roots too), and its selection. */
+	function remember() {
+		var a = doc.activeElement;
+		while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+		if (!a || a === doc.body || a === doc.documentElement) return null;
+		var kept = { el: a, ranges: [] };
+		if (typeof a.selectionStart === "number") {
+			kept.field = [a.selectionStart, a.selectionEnd, a.selectionDirection];
+		} else {
+			var sel = root.getSelection ? root.getSelection() : null;
+			for (var i = 0; sel && i < sel.rangeCount; i++) kept.ranges.push(sel.getRangeAt(i).cloneRange());
+		}
+		return kept;
+	}
+	/** Gives it back, so that Undo, Select All and the like act where they would from the menu bar. */
+	function restore(kept) {
+		if (!kept || !kept.el.isConnected) return false;
+		try {
+			kept.el.focus({ preventScroll: true });
+			if (kept.field) kept.el.setSelectionRange(kept.field[0], kept.field[1], kept.field[2] || "none");
+			else if (kept.ranges.length) {
+				var sel = root.getSelection();
+				sel.removeAllRanges();
+				kept.ranges.forEach(function (r) { sel.addRange(r); });
+			}
+			return true;
+		} catch (e) {
+			return false;
+		}
+	}
 
 	function el(tag, cls, text) {
 		var e = doc.createElement(tag);
@@ -155,9 +186,11 @@
 		doc.removeEventListener("keydown", keys, true);
 		root.removeEventListener("blur", close);
 		root.removeEventListener("resize", close);
-		var back = opts && opts.anchor;
+		var back = opts && opts.anchor, kept = before;
 		opts = null;
-		if (back && back.focus && doc.activeElement === doc.body) try { back.focus(); } catch (e) { /* not focusable */ }
+		before = null;
+		// the keyboard goes back where it was (a text being edited keeps its selection), or to the logo
+		if (!restore(kept) && back && back.focus && doc.activeElement === doc.body) try { back.focus(); } catch (e) { /* not focusable */ }
 	}
 	function away(evt) {
 		var t = evt.target;
@@ -173,12 +206,14 @@
 		var deepest = panels.length - 1, k = evt.key, handled = true;
 		if (k === "Escape") {
 			if (deepest > 0) closeFrom(deepest);
-			else if (deepest === 0) { closeFrom(0); topButtons[openIndex].setAttribute("aria-expanded", "false"); topButtons[openIndex].focus(); }
+			else if (deepest === 0) { closeFrom(0); topButtons[openIndex].setAttribute("aria-expanded", "false"); if (topButtons.indexOf(doc.activeElement) >= 0 || (opts && opts.keyboard)) topButtons[openIndex].focus(); }
 			else close();
 		} else if (deepest < 0) {
 			// on the bar itself
+			// (only while the bar has the keyboard: opened with the pointer over a text being edited, keys are the text's)
 			var at = topButtons.indexOf(doc.activeElement);
-			if (k === "ArrowRight" || k === "ArrowLeft") topButtons[(Math.max(0, at) + (k === "ArrowRight" ? 1 : -1) + topButtons.length) % topButtons.length].focus();
+			if (at < 0) handled = false;
+			else if (k === "ArrowRight" || k === "ArrowLeft") topButtons[(Math.max(0, at) + (k === "ArrowRight" ? 1 : -1) + topButtons.length) % topButtons.length].focus();
 			else if (k === "ArrowDown" || k === "Enter" || k === " ") { openMenu(Math.max(0, at)); highlight(0, first(0, 1)); }
 			else handled = false;
 		} else if (k === "ArrowDown" || k === "ArrowUp") {
@@ -190,9 +225,9 @@
 		} else if (k === "ArrowLeft") {
 			if (deepest > 0) closeFrom(deepest);
 			else { openMenu((openIndex - 1 + topButtons.length) % topButtons.length); highlight(0, first(0, 1)); }
-		} else if (k === "Enter" || k === " ") {
+		} else if ((k === "Enter" || k === " ") && selectable(rowsOf(deepest)[panels[deepest].index])) {
 			var r = rowsOf(deepest)[panels[deepest].index];
-			if (r && selectable(r)) {
+			if (r) {
 				if (r.node.submenu) { openSub(deepest, panels[deepest].index); highlight(deepest + 1, first(deepest + 1, 1)); }
 				else choose(r.node);
 			}
@@ -229,7 +264,9 @@
 		doc.addEventListener("keydown", keys, true);
 		root.addEventListener("blur", close);
 		root.addEventListener("resize", close);
-		topButtons[0].focus();
+		// (opened with the keyboard, the bar takes it; opened with the pointer, the keyboard stays where it
+		// was: a text being edited is not ended by the menu opening, and the arrow keys still work)
+		if (opts.keyboard) topButtons[0].focus();
 	}
 
 	root.OmniAppMenu = {
@@ -237,6 +274,7 @@
 		open: function (o) {
 			if (bar) return close();
 			opts = o;
+			before = remember();
 			var mine = ++loading;
 			Promise.resolve(o.load()).then(function (list) {
 				if (mine === loading && opts === o && !bar) show(list);

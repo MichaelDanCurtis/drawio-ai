@@ -1594,7 +1594,19 @@ async function runPolish(w: DiagramWindow, server: StaticServer, config: E2eConf
 		await wait("the logo's menu again", () => ed.executeJavaScript(`!!document.querySelector(".omni-appmenu button")`));
 		await ed.executeJavaScript(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
 		await wait("Escape to close it", () => ed.executeJavaScript(`!document.querySelector(".omni-appmenu")`));
-		log("logoMenu", { bar, view: view.slice(0, 8), chatToggled: true, closedAfterPick });
+		// opened over a label being edited: the edit goes on, and the keyboard is the text's again afterwards
+		const editing = `(() => { const g = editorUi.editor.graph; const ed = g.cellEditor && g.cellEditor.textarea; return { editing: g.isEditing(), focused: !!ed && (document.activeElement === ed || ed.contains(document.activeElement)) }; })()`;
+		await ed.executeJavaScript(`(() => { const g = editorUi.editor.graph; const c = g.getModel().getChildVertices(g.getDefaultParent())[0]; g.startEditingAtCell(c); })()`);
+		await wait("a label to be edited", async () => (await ed.executeJavaScript(editing)).focused);
+		await ed.executeJavaScript(`(() => { const m = document.querySelector(".drawai-mark"); m.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); m.click(); })()`);
+		await wait("the logo's menu over the edit", () => ed.executeJavaScript(`!!document.querySelector(".omni-appmenu button")`));
+		const whileOpen = await ed.executeJavaScript(editing);
+		await ed.executeJavaScript(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+		await wait("the menu to close over the edit", () => ed.executeJavaScript(`!document.querySelector(".omni-appmenu")`));
+		const afterClose = await ed.executeJavaScript(editing);
+		await ed.executeJavaScript(`editorUi.editor.graph.stopEditing(true)`);
+		if (!whileOpen.editing || !afterClose.editing || !afterClose.focused) throw new Error(`The logo's menu ended or took over a label being edited: ${JSON.stringify({ whileOpen, afterClose })}`);
+		log("logoMenu", { bar, view: view.slice(0, 8), chatToggled: true, closedAfterPick, editKept: afterClose });
 		if (JSON.stringify(bar) !== JSON.stringify(real) || !view.includes("Toggle Chat") || !closedAfterPick) throw new Error(`The logo's menu is not the menu bar's: ${JSON.stringify({ bar, real, view, closedAfterPick })}`);
 	}
 }

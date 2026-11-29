@@ -64,3 +64,24 @@ test("a pick runs that item, and only while it is still the one the page showed"
 	for (const bad of [[], [9], [0, -1], [0.5], "0/0", null, [0, 0, 0, 0, 0, 0, 0, 0, 0]]) assert.equal(invokeMenuItem(menu, bad, "New Diagram"), false, JSON.stringify(bad));
 	assert.equal(ran.length, 2);
 });
+
+test("a system item (quit, minimize, copy…) runs what it stands for, not its click; others run their click", () => {
+	const { runMenuRole } = require("../src/main/appMenu");
+	const ran = [];
+	const actions = { quit: () => ran.push("quit"), hideOthers: () => ran.push("hideOthers"), copy: () => ran.push("copy") };
+	assert.equal(runMenuRole("quit", actions), true);
+	assert.equal(runMenuRole("hideothers", actions), true, "Electron's role names, either case");
+	assert.equal(runMenuRole("toggleDevTools", actions), false);
+	const clicked = [];
+	const menu = [
+		sub("Edit", [item("Copy", { role: "copy", click: () => clicked.push("copy click") }), item("Find", { click: () => clicked.push("find") })]),
+		sub("Window", [item("Bring All to Front", { role: "front", click: () => clicked.push("front click") })]),
+	];
+	const role = (r) => runMenuRole(r, actions);
+	assert.equal(invokeMenuItem(menu, [0, 0], "Copy", undefined, undefined, role), true);
+	assert.equal(invokeMenuItem(menu, [0, 1], "Find", undefined, undefined, role), true);
+	// (a role with no action here falls back to the item's own click)
+	assert.equal(invokeMenuItem(menu, [1, 0], "Bring All to Front", undefined, undefined, role), true);
+	assert.deepEqual(ran, ["quit", "hideOthers", "copy"]);
+	assert.deepEqual(clicked, ["find", "front click"]);
+});

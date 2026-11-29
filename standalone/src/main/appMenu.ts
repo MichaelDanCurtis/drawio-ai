@@ -26,6 +26,8 @@ export interface MenuItemLike {
 	enabled: boolean;
 	visible: boolean;
 	checked: boolean;
+	/** A system item (quit, minimize, copy…): the Mac's menu bar runs these natively, not through click. */
+	role?: string | null;
 	accelerator?: string | null;
 	submenu?: { items: MenuItemLike[] } | null;
 	click?: (event: unknown, focusedWindow?: unknown, focusedWebContents?: unknown) => void;
@@ -87,7 +89,7 @@ export function snapshotMenu(items: MenuItemLike[], mac = process.platform === "
  * label, still enabled): the menu bar is made again as the document changes, and a click from a
  * snapshot taken a moment ago must not run something else. True when it ran.
  */
-export function invokeMenuItem(items: MenuItemLike[], path: unknown, label: unknown, focusedWindow?: unknown, focusedWebContents?: unknown): boolean {
+export function invokeMenuItem(items: MenuItemLike[], path: unknown, label: unknown, focusedWindow?: unknown, focusedWebContents?: unknown, role?: (role: string) => boolean): boolean {
 	if (!Array.isArray(path) || !path.length || path.length > 8 || !path.every((n) => Number.isInteger(n) && n >= 0)) return false;
 	let list: MenuItemLike[] | undefined = items;
 	let item: MenuItemLike | undefined;
@@ -98,6 +100,17 @@ export function invokeMenuItem(items: MenuItemLike[], path: unknown, label: unkn
 	}
 	if (!item || item.type === "separator" || item.submenu || typeof item.click !== "function") return false;
 	if (String(item.label ?? "").replace(/&(.)/g, "$1") !== label) return false;
+	// a system item: run what it stands for (on a Mac, Electron leaves these to the native menu bar, and a
+	// click from here would do nothing); anything else, its own click
+	if (item.role && role?.(String(item.role))) return true;
 	item.click(undefined, focusedWindow, focusedWebContents);
+	return true;
+}
+
+/** Runs a system item's action from `actions` (Electron's role names; lower-case alike). False when it has none here. */
+export function runMenuRole(role: string, actions: Record<string, () => unknown>): boolean {
+	const key = Object.keys(actions).find((k) => k.toLowerCase() === role.toLowerCase());
+	if (!key) return false;
+	actions[key]();
 	return true;
 }

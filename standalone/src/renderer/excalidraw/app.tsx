@@ -76,7 +76,7 @@ declare global {
 		/** For the app (menu commands that are Excalidraw's own keys) and for its end-to-end checks. */
 		omnidrawExcalidraw?: unknown;
 		/** The logo's menu: the menu bar's menus under it (ui/appmenu.js). */
-		OmniAppMenu?: { open(o: { anchor: Element; load(): Promise<unknown>; pick(node: { path: number[]; label: string }): void }): void };
+		OmniAppMenu?: { open(o: { anchor: Element; keyboard?: boolean; load(): Promise<unknown>; pick(node: { path: number[]; label: string }): void }): void };
 	}
 }
 
@@ -88,10 +88,11 @@ const command = (name: string) => host.post({ type: "command", command: name });
 /** The logo's menu: the menu bar's menus as they are now, asked for each time it opens, under the logo. */
 let appMenuReq = 0;
 const appMenuWaits = new Map<number, (menus: unknown) => void>();
-function openAppMenu(anchor: Element): void {
+function openAppMenu(anchor: Element, keyboard: boolean): void {
 	if (!window.OmniAppMenu) return command("settings");
 	window.OmniAppMenu.open({
 		anchor,
+		keyboard,
 		load: () =>
 			new Promise((resolve, reject) => {
 				const id = ++appMenuReq;
@@ -266,7 +267,7 @@ function Bar({ name, dirty, saved, look, review, working, onResolve }: { name: s
 			{/* (nothing shows until both sheets are in: unstyled buttons would flash) */}
 			<header className={`bar${look.chatSide === "left" ? " side-left" : ""}${review || working ? " busy" : ""}`} hidden={styled < 2}>
 				{/* the logo: the menu bar's menus under it */}
-				<button type="button" className="mark" id="mark" title="OmniDraw · Menus" aria-label="OmniDraw menus" aria-haspopup="menu" onClick={(e) => openAppMenu(e.currentTarget)}>
+				<button type="button" className="mark" id="mark" title="OmniDraw · Menus" aria-label="OmniDraw menus" aria-haspopup="menu" onMouseDown={(e) => e.preventDefault()} onClick={(e) => openAppMenu(e.currentTarget, e.detail === 0)}>
 					<span className="brandmark" aria-hidden="true">
 						{[1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 2, 0, 0, 0].map((lit, i) => (lit === 2 ? <i key={i} data-signal="" /> : lit ? <i key={i} data-on="" /> : <i key={i} />))}
 					</span>
