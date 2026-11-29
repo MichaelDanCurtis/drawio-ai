@@ -387,7 +387,7 @@ function buildMenu(): void {
 			label: "View",
 			submenu: [
 				...(dm?.view?.length ? [...drawioItems(front!, dm.view), { type: "separator" } as MenuItemConstructorOptions] : []),
-				{ label: "Notes", accelerator: "CmdOrCtrl+Alt+N", click: () => w()?.client.aiNotesConfig({ showList: "toggle" }) },
+				{ label: "Notes", accelerator: "CmdOrCtrl+Alt+J", click: () => w()?.client.aiNotesConfig({ showList: "toggle" }) },
 				{ label: "Presentation Mode", accelerator: "F5", click: () => w()?.togglePresentation() },
 				// Same, for keyboards without easy F-keys (hidden; its shortcut still works).
 				{ label: "Presentation Mode", accelerator: "CmdOrCtrl+Shift+Enter", visible: false, acceleratorWorksWhenHidden: true, click: () => w()?.togglePresentation() },

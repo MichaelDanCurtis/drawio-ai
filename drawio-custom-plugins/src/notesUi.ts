@@ -21,6 +21,8 @@ export interface NotesUiHost {
 	findPage(ref: string): any;
 	/** Asks the window's AI to work through the open notes. */
 	askAi(prompt: string): void;
+	/** Runs a change after any AI batch under way (ai.ts's queue), so neither ends up in the other's undo step. */
+	serialize<T>(run: () => T): Promise<T>;
 }
 
 /** A note as markup leaves it (Save as notes). */
@@ -44,6 +46,8 @@ export function mountNotesUi(host: NotesUiHost) {
 	let showResolved = false;
 	let asking: HTMLDivElement | undefined;
 	let frame = 0;
+	/** The last list toggle applied (a request delivered twice toggles once). */
+	let lastToggle: number | undefined;
 
 	const stop = (el: HTMLElement | SVGElement) => {
 		for (const type of ["mousedown", "pointerdown", "mouseup", "pointerup", "click", "dblclick", "wheel", "keydown", "keyup", "keypress", "contextmenu"]) {
@@ -74,15 +78,17 @@ export function mountNotesUi(host: NotesUiHost) {
 		return b;
 	};
 
-	const run = (action: Omit<AiNotesAction, "action">): AiNotesEvent => {
-		const r = host.notes.run({ action: "aiNotes", ...action } as AiNotesAction);
-		if (r.error) {
-			try {
-				ui.showError("Notes", r.error, "OK");
-			} catch {
-				// (no dialog to say it in)
-			}
+	const say = (message: string) => {
+		try {
+			ui.showError("Notes", message, "OK");
+		} catch {
+			// (no dialog to say it in)
 		}
+	};
+
+	const run = async (action: Omit<AiNotesAction, "action">): Promise<AiNotesEvent> => {
+		const r = await host.serialize(() => host.notes.run({ action: "aiNotes", ...action } as AiNotesAction));
+		if (r.error) say(r.error);
 		refresh();
 		return r;
 	};
@@ -113,9 +119,15 @@ export function mountNotesUi(host: NotesUiHost) {
 		if (!notes.length) return;
 		const g = document.createElementNS(SVGNS, "g") as SVGGElement;
 		g.setAttribute("data-ai-notes-pins", "");
+		// (notes on the same shape, or left at the same spot, get pins side by side)
+		const taken = new Map<string, number>();
 		notes.forEach((note, i) => {
-			const at = pinAt(note);
-			if (!at) return;
+			const anchor = pinAt(note);
+			if (!anchor) return;
+			const key = `${Math.round(anchor.x)},${Math.round(anchor.y)}`;
+			const nth = taken.get(key) ?? 0;
+			taken.set(key, nth + 1);
+			const at = { x: anchor.x - nth * 22, y: anchor.y };
 			const pin = document.createElementNS(SVGNS, "g") as SVGGElement;
 			pin.setAttribute("data-ai-note-pin", note.id);
 			pin.style.cursor = "pointer";
@@ -186,7 +198,9 @@ export function mountNotesUi(host: NotesUiHost) {
 		host.themed(box);
 		Object.assign(box.style, {
 			position: "fixed", zIndex: "10004", width: "280px", padding: "10px 12px", borderRadius: "12px",
-			left: `${Math.min(evt.clientX + 12, window.innerWidth - 300)}px`, top: `${Math.min(evt.clientY + 12, window.innerHeight - 220)}px`,
+			left: `${Math.max(8, Math.min(evt.clientX + 12, window.innerWidth - 300))}px`, top: `${Math.max(8, Math.min(evt.clientY + 12, window.innerHeight - 220))}px`,
+			// (a long note scrolls inside the card: its buttons stay on screen)
+			maxHeight: `${Math.max(160, window.innerHeight - Math.max(8, Math.min(evt.clientY + 12, window.innerHeight - 220)) - 12)}px`, overflowY: "auto", boxSizing: "border-box",
 			font: "13px system-ui, sans-serif", boxShadow: "0 18px 48px rgba(20,20,20,.14), 0 2px 6px rgba(20,20,20,.08)",
 		});
 		stop(box);
@@ -200,11 +214,11 @@ export function mountNotesUi(host: NotesUiHost) {
 		actions.append(
 			button("Delete", "Delete this note", () => {
 				closeCard();
-				run({ op: "delete", id: note.id });
+				void run({ op: "delete", id: note.id });
 			}, "delete"),
 			button("Resolve", "Mark it done: it fades and leaves the open notes", () => {
 				closeCard();
-				run({ op: "resolve", id: note.id, by: author || undefined });
+				void run({ op: "resolve", id: note.id, by: author || undefined });
 			}, "resolve"),
 			button("✕", "Close", closeCard, "close")
 		);
@@ -287,9 +301,9 @@ export function mountNotesUi(host: NotesUiHost) {
 			if (here) {
 				actions.append(
 					note.resolved
-						? button("Reopen", "Put it back among the open notes", () => run({ op: "reopen", id: note.id }), "reopen")
-						: button("Resolve", "Mark it done", () => run({ op: "resolve", id: note.id, by: author || undefined }), "resolve"),
-					button("Delete", "Delete this note", () => run({ op: "delete", id: note.id }), "delete")
+						? button("Reopen", "Put it back among the open notes", () => void run({ op: "reopen", id: note.id }), "reopen")
+						: button("Resolve", "Mark it done", () => void run({ op: "resolve", id: note.id, by: author || undefined }), "resolve"),
+					button("Delete", "Delete this note", () => void run({ op: "delete", id: note.id }), "delete")
 				);
 			}
 			row.appendChild(actions);
@@ -348,7 +362,7 @@ export function mountNotesUi(host: NotesUiHost) {
 			const text = field.value.trim();
 			closeAsk();
 			if (!text) return;
-			run({ op: "add", text, cellIds: ids, ...(spot ? { x: Math.round(spot.x), y: Math.round(spot.y) } : {}), author: author || undefined });
+			void run({ op: "add", text, cellIds: ids, ...(spot ? { x: Math.round(spot.x), y: Math.round(spot.y) } : {}), author: author || undefined });
 		};
 		field.addEventListener("keydown", (e) => {
 			e.stopPropagation();
@@ -370,16 +384,26 @@ export function mountNotesUi(host: NotesUiHost) {
 		setTimeout(() => field.focus(), 0);
 	}
 
-	/** Markup's marks, kept as notes (one undo step each). Says how many were left. */
-	function saveDrafts(drafts: DraftNote[]): number {
-		let left = 0;
-		for (const d of drafts) {
-			const r = host.notes.run({ action: "aiNotes", op: "add", text: d.text, cellIds: d.cellIds, x: d.x, y: d.y, author: author || undefined });
-			if (!r.error) left++;
-		}
+	/**
+	 * Markup's marks, kept as notes (one undo step each). Returns the indexes of the drafts that
+	 * could not be kept, after saying why: the caller keeps those marks.
+	 */
+	async function saveDrafts(drafts: DraftNote[]): Promise<number[]> {
+		const failed: number[] = [];
+		let why = "";
+		await host.serialize(() => {
+			drafts.forEach((d, i) => {
+				const r = host.notes.run({ action: "aiNotes", op: "add", text: d.text, cellIds: d.cellIds, x: d.x, y: d.y, author: author || undefined });
+				if (r.error) {
+					failed.push(i);
+					why ||= r.error;
+				}
+			});
+		});
 		refresh();
-		if (left) setPanel(true);
-		return left;
+		if (failed.length) say(`${failed.length === drafts.length ? "No mark was" : `${failed.length} of the ${drafts.length} marks were not`} kept as a note: ${why} The marks not kept are still there.`);
+		if (failed.length < drafts.length) setPanel(true);
+		return failed;
 	}
 
 	// Pins follow the view, the diagram and the page.
@@ -387,6 +411,8 @@ export function mountNotesUi(host: NotesUiHost) {
 	model.addListener(W.mxEvent.CHANGE, refresh);
 	ui.editor.addListener("pageSelected", () => {
 		closeCard();
+		// (what a note being written is about, and where, is on the page it was begun on)
+		closeAsk();
 		refresh();
 	});
 	document.addEventListener("mousedown", (e) => {
@@ -397,7 +423,11 @@ export function mountNotesUi(host: NotesUiHost) {
 		get enabled() {
 			return enabled;
 		},
-		configure(cfg: { enabled?: boolean; author?: string; showList?: boolean | "toggle" }) {
+		configure(cfg: { enabled?: boolean; author?: string; showList?: boolean | "toggle"; request?: number }) {
+			if (cfg.showList === "toggle" && cfg.request !== undefined) {
+				if (cfg.request === lastToggle) cfg = { ...cfg, showList: undefined };
+				else lastToggle = cfg.request;
+			}
 			if (cfg.enabled !== undefined) enabled = cfg.enabled;
 			if (cfg.author !== undefined) author = String(cfg.author).trim().slice(0, 80);
 			if (!enabled) {

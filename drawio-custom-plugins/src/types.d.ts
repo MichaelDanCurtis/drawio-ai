@@ -348,6 +348,8 @@ declare interface AiNotesConfigAction {
     /** The name a note left by hand is signed with (the user's choice; none when empty). */
     author?: string;
     showList?: boolean | "toggle";
+    /** A toggle's own number: the same one again is not toggled again. */
+    request?: number;
 }
 
 declare interface AiNotesEvent {

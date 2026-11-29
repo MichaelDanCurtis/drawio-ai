@@ -263,8 +263,11 @@ export class CustomizedDrawioClient extends DrawioClient<
 	public aiNotesConfig(cfg: { enabled?: boolean; author?: string; showList?: boolean | "toggle" }): void {
 		const { showList, ...kept } = cfg;
 		this.notesConfig = { ...this.notesConfig, ...kept };
-		this.sendCustomAction({ action: "aiNotesConfig", ...cfg });
+		// (a toggle carries a number of its own: delivered twice, it still toggles once)
+		this.sendCustomAction({ action: "aiNotesConfig", ...cfg, ...(showList === "toggle" ? { request: ++this.notesRequest } : {}) });
 	}
+
+	private notesRequest = 0;
 
 	/** Reads or changes the notes left on the diagram (drawio_get_notes, drawio_add_note, drawio_resolve_note). */
 	public async aiNotes(request: Omit<AiNotesAction, "action">): Promise<AiNotesEvent> {

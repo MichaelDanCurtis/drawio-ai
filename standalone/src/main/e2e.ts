@@ -254,9 +254,21 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 			}
 			await new Promise((r) => setTimeout(r, 1500)); // let the editor repaint
 		} else {
-			// (the plain run: no agent, nothing else asked for)
-			await runNotes(w, server, config, log);
-			await runNotesUi(w, config, log);
+			// (the plain run: no agent, nothing else asked for). A question box here would wait for whoever is
+			// at the screen: none is expected, and one fails the run at once instead.
+			const box = dialog.showMessageBox;
+			const asked: string[] = [];
+			(dialog as any).showMessageBox = async (_win: unknown, options: Electron.MessageBoxOptions) => {
+				asked.push(String(options?.message ?? _win));
+				return { response: (options?.buttons?.length ?? 1) - 1, checkboxChecked: false };
+			};
+			try {
+				await runNotes(w, server, config, log);
+				await runNotesUi(w, config, log);
+			} finally {
+				(dialog as any).showMessageBox = box;
+			}
+			if (asked.length) throw new Error(`The notes checks asked the person at the screen: ${asked.join(" | ")}`);
 		}
 		const model2 = JSON.parse((await rpc("tools/call", { name: "drawio_get_diagram", arguments: {} })).result.content[0].text);
 		log("cellsAfter", model2.totalCells);
@@ -1655,12 +1667,13 @@ async function runNotes(w: DiagramWindow, server: StaticServer, config: E2eConfi
 	await json("drawio_pages", { action: "select", page: copied.id });
 	const fromAfar = await call("drawio_resolve_note", { id: second.id });
 	await json("drawio_pages", { action: "select", page: before.page.id });
-	await json("drawio_pages", { action: "delete", page: copied.id });
+	// (straight through the editor: the AI's page tool would first ask the person at the screen, as it should)
+	await w.client.aiPages({ op: "delete", page: copied.id });
 	if (!fromAfar.failed || !/is on the page/.test(fromAfar.text)) fail(`a note on another page was resolved from here: ${fromAfar.text}`);
 	// draw.io's own Duplicate (the page tab's menu) copies no notes either
 	const ownCopy = await ed.executeJavaScript(`(() => { const ui = hediet_DbgUi; const p = ui.duplicatePage(ui.currentPage, "Own copy"); ui.updatePageRoot(p); const l = p.root.children.find((c) => c.value && c.value.getAttribute && c.value.getAttribute("drawaiNotes") === "1"); return { id: p.getId(), notes: l ? l.children ? l.children.length : 0 : -1 }; })()`);
 	await json("drawio_pages", { action: "select", page: before.page.id });
-	await json("drawio_pages", { action: "delete", page: ownCopy.id });
+	await w.client.aiPages({ op: "delete", page: ownCopy.id });
 	if (ownCopy.notes !== -1) fail(`draw.io's Duplicate copied the notes: ${JSON.stringify(ownCopy)}`);
 
 	// Persistent: the diagram saved and opened again has its notes, the layer as it was, and draws elsewhere
@@ -1729,6 +1742,17 @@ async function runNotesUi(w: DiagramWindow, config: E2eConfig, log: (k: string, 
 	if (rowsOpen !== openHere || rowsAll !== (await list()).length || reopened?.resolved) fail(`the list is off: ${JSON.stringify({ rowsOpen, openHere, rowsAll, reopened })}`);
 	w.client.aiNotesConfig({ showList: false });
 
+	// Two notes on one shape get pins side by side; a long note's card stays on screen and scrolls
+	const long = await w.client.aiNotes({ op: "add", text: Array.from({ length: 150 }, (_, i) => `line ${i + 1}`).join("\n"), cellIds: [shape!.id] });
+	await pause(300);
+	const [p1, p2] = [await rectOf(`[data-ai-note-pin="${left.note!.id}"]`), await rectOf(`[data-ai-note-pin="${long.note!.id}"]`)];
+	if (!p1 || !p2 || Math.abs(p1.x - p2.x) < 15) fail(`pins of notes on one shape overlap: ${JSON.stringify([p1, p2])}`);
+	await click(p2.x, p2.y);
+	const fits = await js(`(() => { const c = document.querySelector("[data-ai-note-card]"); if (!c) return null; const r = c.getBoundingClientRect(); const b = c.querySelector("[data-ai-note-action=resolve]").getBoundingClientRect(); return { inside: r.bottom <= innerHeight + 1, scrolls: c.scrollHeight > c.clientHeight, buttonReachable: getComputedStyle(c).overflowY === "auto" && b.height > 0 }; })()`);
+	if (!fits?.inside || !fits.scrolls || !fits.buttonReachable) fail(`a long note's card does not fit the window: ${JSON.stringify(fits)}`);
+	await js(`document.querySelector("[data-ai-note-card] [data-ai-note-action=delete]").click()`);
+	await pause(300);
+
 	// Add note, from the right-click menu on a selected shape
 	await js(`(() => { const g = hediet_DbgUi.editor.graph; g.setSelectionCells([g.getModel().getCell(${JSON.stringify(shape!.id)})]); })()`);
 	const at = await js(`(() => { const g = hediet_DbgUi.editor.graph; const s = g.view.getState(g.getModel().getCell(${JSON.stringify(shape!.id)})); const r = g.container.getBoundingClientRect(); return { x: r.left + s.getCenterX() - g.container.scrollLeft, y: r.top + s.getCenterY() - g.container.scrollTop }; })()`);
@@ -1738,6 +1762,17 @@ async function runNotesUi(w: DiagramWindow, config: E2eConfig, log: (k: string, 
 	const item = await js(`(() => { const td = Array.from(document.querySelectorAll(".mxPopupMenu td")).find((t) => /^Add note on this/.test(t.textContent || "")); if (!td) return null; const r = td.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 	if (!item) fail("the right-click menu has no Add note");
 	await click(item.x, item.y);
+	// (switching pages while writing it closes it: what it is about is on the page it was begun on)
+	const other = (await w.client.aiPages({ op: "add", name: "Elsewhere", select: true })).page!.id;
+	await pause(200);
+	const stillOpen = await js(`!!document.querySelector("[data-ai-note-new]")`);
+	await w.client.aiPages({ op: "select", page: (await w.client.aiPages({ op: "list" })).pages[0].id });
+	await w.client.aiPages({ op: "delete", page: other });
+	if (stillOpen) fail("Add note stayed open on another page");
+	await click(at.x, at.y, "right");
+	const again = await js(`(() => { const td = Array.from(document.querySelectorAll(".mxPopupMenu td")).find((t) => /^Add note on this/.test(t.textContent || "")); if (!td) return null; const r = td.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+	if (!again) fail("the right-click menu has no Add note the second time");
+	await click(again.x, again.y);
 	const typed = await js(`(() => { const f = document.querySelector("[data-ai-note-new] textarea"); if (!f) return false; f.value = "Added by hand"; f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); return true; })()`);
 	await pause(300);
 	const byHand = (await list()).find((n) => n.text === "Added by hand");
@@ -1751,6 +1786,13 @@ async function runNotesUi(w: DiagramWindow, config: E2eConfig, log: (k: string, 
 	await click(at.x, at.y);
 	const marked = await js(`(() => { const i = document.querySelector("[data-ai-markup-note]"); if (!i) return false; i.value = "From markup"; i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); return true; })()`);
 	await pause(300);
+	// (in a locked editor nothing can be kept: the mark stays, and says why)
+	await js(`hediet_DbgUi.editor.graph.setEnabled(false)`);
+	await js(`document.querySelector('[data-ai-markup="save-notes"]').click()`);
+	await pause(400);
+	const keptMark = await js(`({ open: !!document.querySelector("[data-ai-markup-bar]"), count: (document.querySelector("[data-ai-markup-count]") || {}).textContent })`);
+	await js(`(() => { hediet_DbgUi.editor.graph.setEnabled(true); const d = document.querySelector(".geDialog"); if (d) hediet_DbgUi.hideDialog(); })()`);
+	if (!keptMark.open || keptMark.count !== "1 mark") fail(`a mark that could not be kept as a note was lost: ${JSON.stringify(keptMark)}`);
 	const saved = await js(`(() => { const b = document.querySelector('[data-ai-markup="save-notes"]'); if (!b) return false; b.click(); return true; })()`);
 	await pause(400);
 	const fromMarkup = (await list()).find((n) => n.text === "From markup");
@@ -1758,7 +1800,9 @@ async function runNotesUi(w: DiagramWindow, config: E2eConfig, log: (k: string, 
 	if (!marked || !saved || !fromMarkup || fromMarkup.targets.length !== 1 || !fromMarkup.targets[0].exists) fail(`Save as notes did not keep the mark: ${JSON.stringify({ marked, saved, fromMarkup })}`);
 	await shot("notes-pins.png");
 	w.client.aiNotesConfig({ showList: false });
-	log("notesUi", { pins: openHere, cardAsText: true, resolvedOnCard: true, listRows: [rowsOpen, rowsAll], reopened: true, addedByHand: true, savedFromMarkup: true });
+	const markupClosed = await js(`!document.querySelector("[data-ai-markup-bar]")`);
+	if (!markupClosed) fail("markup stayed open after its marks were kept as notes");
+	log("notesUi", { pins: openHere, cardAsText: true, resolvedOnCard: true, listRows: [rowsOpen, rowsAll], reopened: true, pinsApart: true, longCardFits: true, addNoteClosesOnPageChange: true, addedByHand: true, lockedMarkKept: true, savedFromMarkup: true });
 }
 
 async function rpcTool(w: DiagramWindow, name: string, args: unknown): Promise<unknown> {

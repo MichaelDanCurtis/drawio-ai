@@ -2988,20 +2988,33 @@ Draw.loadPlugin((ui: any) => {
 		if (!markup || markup.marks.length === 0) return;
 		const asked = markup.instructions.value.trim();
 		const label = (id?: string) => (id ? plainLabel(model.getCell(id)) || id : "");
-		const drafts: DraftNote[] = markup.marks.map((m) => {
+		// (an end in empty space is said by where it is: the note is pinned to the other end)
+		const end = (id: string | undefined, p: Pt) => (id ? `"${label(id)}"` : `empty space (x=${Math.round(p.x)}, y=${Math.round(p.y)})`);
+		const marks = markup.marks;
+		const drafts: DraftNote[] = marks.map((m) => {
 			if (m.kind === "note") return { text: m.text || asked, cellIds: m.cell ? [m.cell] : [], x: m.at.x, y: m.at.y };
 			if (m.kind === "arrow") {
 				const ends = [m.fromCell, m.toCell].filter((id): id is string => !!id);
-				const what = `Connect ${label(m.fromCell) || "here"} → ${label(m.toCell) || "there"}`;
-				return { text: m.note || asked || what, cellIds: ends, x: (m.from.x + m.to.x) / 2, y: (m.from.y + m.to.y) / 2 };
+				const arrow = `${end(m.fromCell, m.from)} → ${end(m.toCell, m.to)}`;
+				const words = m.note || asked;
+				return { text: words ? `${words} (arrow ${arrow})` : `Connect ${arrow}`, cellIds: ends, x: (m.from.x + m.to.x) / 2, y: (m.from.y + m.to.y) / 2 };
 			}
-			return { text: asked || `Remove ${m.cells.map((id) => label(id)).filter(Boolean).join(", ") || "this"}`, cellIds: m.cells, x: m.points[0]?.x, y: m.points[0]?.y };
+			const struck = m.cells.map((id) => `"${label(id)}"`).join(", ") || "this";
+			return { text: asked ? `${asked} (struck through: ${struck})` : `Remove ${struck}`, cellIds: m.cells, x: m.points[0]?.x, y: m.points[0]?.y };
 		});
 		// (a mark on a shape is pinned to the shape, not to where the mark was drawn)
 		for (const d of drafts) if (d.cellIds.length) Object.assign(d, { x: undefined, y: undefined });
-		const usable = drafts.filter((d) => d.text);
-		setMarkup(false);
-		notesUi.saveDrafts(usable);
+		const usable = drafts.map((d, i) => ({ d, i })).filter(({ d }) => d.text);
+		void notesUi.saveDrafts(usable.map(({ d }) => d)).then((failed) => {
+			if (!markup || markup.marks !== marks) return;
+			// Marks kept as notes go; the ones that could not be (and any without words) stay to try again.
+			const lost = new Set(failed.map((k) => usable[k].i));
+			const kept = new Set(usable.map(({ i }) => i).filter((i) => !lost.has(i)));
+			if (kept.size === marks.length) return setMarkup(false);
+			markup.marks = marks.filter((_, i) => !kept.has(i));
+			paintMarkup();
+			renderMarkupBar();
+		});
 	}
 
 	function sendMarkup() {
@@ -3246,6 +3259,7 @@ Draw.loadPlugin((ui: any) => {
 			}
 		},
 		askAi: (prompt) => sendEvent({ event: "aiAsk", prompt, cellIds: [] }),
+		serialize: (run) => serialized(run),
 	});
 
 	const menus = ui.menus;
