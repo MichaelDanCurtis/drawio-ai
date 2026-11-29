@@ -65,6 +65,8 @@ export interface ParsedCell {
 	parent?: string;
 	width?: number;
 	height?: number;
+	/** A note left on the diagram, or the layer that holds them: not part of the diagram's content. */
+	note?: boolean;
 }
 
 const IGNORED_COLORS = new Set(["", "none", "default", "inherit"]);
@@ -153,6 +155,7 @@ export function parseCells(modelXml: string): ParsedCell[] {
 			parent: a.parent,
 			width: g.width ? Number(g.width) : undefined,
 			height: g.height ? Number(g.height) : undefined,
+			...(wrapper && (wrapper.drawaiNote === "1" || wrapper.drawaiNotes === "1") ? { note: true } : {}),
 		});
 	}
 	return cells;
@@ -180,7 +183,7 @@ export function parseLibrary(content: string): TemplateProfile["library"] {
 			}
 		}
 		if (xml.startsWith("&lt;")) xml = decodeEntities(xml);
-		const cell = parseCells(xml).find((c) => c.vertex || c.edge);
+		const cell = parseCells(xml).find((c) => (c.vertex || c.edge) && !c.note);
 		if (!cell) continue;
 		out.push({
 			title: String(e.title || labelText(cell.value) || "shape"),
@@ -270,7 +273,8 @@ export function extractProfile(input: { diagrams: string[]; libraries: string[] 
 	for (const content of input.diagrams) {
 		for (const page of diagramPages(content)) {
 			pages++;
-			const cells = parseCells(page).filter((c) => c.vertex || c.edge);
+			// (notes left on a template's source diagram are remarks, not part of its look)
+			const cells = parseCells(page).filter((c) => (c.vertex || c.edge) && !c.note);
 			cellCount += cells.length;
 			const maxFont = Math.max(0, ...cells.map((c) => Number(parseStyle(c.style).props.fontSize) || 0));
 			for (const c of cells) {

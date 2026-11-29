@@ -169,6 +169,7 @@ export class ChatController {
 			this.toolSummaries.push({ name, result });
 			if (this.toolSummaries.length > 50) this.toolSummaries.shift();
 		};
+		mcp.caller = () => this.agentLabel();
 		mcp.additions = () => {
 			const turn = this.turn;
 			return () => this.takeAdditions(turn);
@@ -1050,6 +1051,9 @@ const TOOL_LABELS: Record<string, string> = {
 	drawio_style_reference: "Looking up styles…",
 	drawio_lint: "Checking the diagram…",
 	drawio_get_template: "Reading the design template…",
+	drawio_get_notes: "Reading the notes…",
+	drawio_add_note: "Leaving a note…",
+	drawio_resolve_note: "Resolving a note…",
 	drawio_get_xml: "Reading XML…",
 	drawio_export: "Exporting…",
 	mapper_maps: "Reading the maps…",

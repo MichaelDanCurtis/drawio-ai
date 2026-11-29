@@ -257,6 +257,15 @@ export class CustomizedDrawioClient extends DrawioClient<
 		return response.model;
 	}
 
+	/** Reads or changes the notes left on the diagram (drawio_get_notes, drawio_add_note, drawio_resolve_note). */
+	public async aiNotes(request: Omit<AiNotesAction, "action">): Promise<AiNotesEvent> {
+		const response = await this.aiRequest({ action: "aiNotes", ...request });
+		if (response.event !== "aiNotes") {
+			throw new Error("Invalid Response");
+		}
+		return response;
+	}
+
 	/** Lists or changes the diagram's pages (drawio_pages). */
 	public async aiPages(request: Omit<AiPagesAction, "action">): Promise<AiPagesEvent> {
 		const response = await this.aiRequest({ action: "aiPages", ...request });

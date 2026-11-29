@@ -4,6 +4,9 @@ import { exportPdf } from "./pdf/PdfExport";
 import { printPdf } from "./pdf/PrintPdf";
 import { importDiagram } from "./import/importDiagram";
 import { liveState } from "./liveState";
+import { createNotes, RESERVED_ATTRS } from "./notes";
+
+const RESERVED_ATTRS_LIST = [...RESERVED_ATTRS];
 
 const W = window as any;
 const ACCENT = "#a855f7";
@@ -27,12 +30,42 @@ Draw.loadPlugin((ui: any) => {
 
 	// The reading helpers take the root of the page to read; by default the one shown.
 
+	// Notes are kept in a hidden layer of their own (notes.ts) and are not part of the diagram as
+	// the AI tools see it: layers() leaves that layer out, and with it every read, edit, layout and
+	// review that goes through it.
+	const notes = createNotes({ ui, plainLabel, escapeHtml, pageRoot, allPages, pageName: (p: any) => pageName(p) });
+
+	// draw.io's own Duplicate of a page (its tab's menu) copies the diagram, not the notes left on
+	// it, as drawio_pages duplicate does (clonePage).
+	let duplicating = 0;
+	const uiDuplicatePage = ui.duplicatePage;
+	ui.duplicatePage = function (...args: any[]) {
+		duplicating++;
+		try {
+			return uiDuplicatePage.apply(this, args);
+		} finally {
+			duplicating--;
+		}
+	};
+	const uiInsertPage = ui.insertPage;
+	ui.insertPage = function (page: any, ...rest: any[]) {
+		// (the copy is not in the model yet: changing it is changing nothing anyone sees)
+		if (duplicating && page?.root) for (const l of [...(page.root.children ?? [])]) if (notes.isNotesLayer(l)) page.root.remove(page.root.getIndex(l));
+		return uiInsertPage.call(this, page, ...rest);
+	};
+
 	function isLayer(cell: any, root = model.getRoot()): boolean {
 		return cell != null && model.getParent(cell) === root;
 	}
 
 	function layers(root = model.getRoot()): any[] {
-		return model.getChildren(root) || [];
+		return (model.getChildren(root) || []).filter((l: any) => !notes.isNotesLayer(l));
+	}
+
+	/** Where a new shape goes without a parent: the layer draw.io draws on, never the notes layer. */
+	function drawParent(): any {
+		const p = graph.getDefaultParent();
+		return notes.inNotes(p) ? layers()[0] ?? p : p;
 	}
 
 	function allCells(root = model.getRoot()): any[] {
@@ -175,7 +208,8 @@ Draw.loadPlugin((ui: any) => {
 		const root = current ? model.getRoot() : pageRoot(page);
 		const cells = allCells(root);
 		// Only the page shown has a selection.
-		const selection: any[] = current ? graph.getSelectionCells() : [];
+		// (a note someone selected, with the notes layer shown and unlocked, is not part of it either)
+		const selection: any[] = current ? graph.getSelectionCells().filter((c: any) => !notes.inNotes(c)) : [];
 		const selectedIds = new Set(selection.map((c) => c.id));
 
 		let included: { cell: any; context: boolean }[];
@@ -279,6 +313,7 @@ Draw.loadPlugin((ui: any) => {
 			name: pageName(page),
 			index: allPages().indexOf(page),
 			cells: allCells(pageRoot(page)).length,
+			notes: notes.countOn(pageRoot(page)),
 			current: page === ui.currentPage,
 		};
 	}
@@ -353,6 +388,7 @@ Draw.loadPlugin((ui: any) => {
 			if (!/^[A-Za-z_][\w.-]*$/.test(k) || k === "id") {
 				throw new Error(`Invalid data attribute name "${k}"`);
 			}
+			if (RESERVED_ATTRS.has(k)) throw new Error(`"${k}" is kept for notes; use the notes tools.`);
 			if (v === null) {
 				value.removeAttribute(k);
 			} else {
@@ -438,14 +474,33 @@ Draw.loadPlugin((ui: any) => {
 		if (!rootEl) {
 			throw new Error("XML has no <root>");
 		}
-		const elements = Array.from(rootEl.children) as Element[];
-		const snippetIds = new Set(elements.map((e) => e.getAttribute("id")));
 		const cellElOf = (el: Element) =>
 			el.nodeName === "mxCell"
 				? el
 				: (Array.from(el.children).find((c) => c.nodeName === "mxCell") as
 						| Element
 						| undefined);
+		// Notes (and their layer) in XML an agent copied, from drawio_get_xml say, are left out:
+		// they would come in as ordinary shapes. Notes are added with the notes tools.
+		const dropped = new Set<Element>();
+		const droppedIds = new Set<string>();
+		const all = Array.from(rootEl.children) as Element[];
+		for (let more = true; more; ) {
+			more = false;
+			for (const e of all) {
+				if (dropped.has(e)) continue;
+				const parent = cellElOf(e)?.getAttribute("parent");
+				if (RESERVED_ATTRS_LIST.some((a) => e.getAttribute(a) === "1") || (parent != null && droppedIds.has(parent))) {
+					dropped.add(e);
+					const id = e.getAttribute("id");
+					if (id != null) droppedIds.add(id);
+					more = true;
+				}
+			}
+		}
+		for (const e of dropped) e.parentNode?.removeChild(e);
+		const elements = all.filter((e) => !dropped.has(e));
+		const snippetIds = new Set(elements.map((e) => e.getAttribute("id")));
 
 		const rootIds = new Set(
 			elements
@@ -569,7 +624,7 @@ Draw.loadPlugin((ui: any) => {
 		let parent = op.parent ? resolve(op.parent, "parent") : undefined;
 		if (!parent) {
 			const parents = new Set(scoped.map((c) => model.getParent(c)));
-			parent = parents.size === 1 ? [...parents][0] : graph.getDefaultParent();
+			parent = parents.size === 1 ? [...parents][0] : drawParent();
 		}
 		const scope = new Set(scoped);
 		const inScope = (cell: any): boolean => {
@@ -735,7 +790,7 @@ Draw.loadPlugin((ui: any) => {
 						case "above": x = g.x + (g.width - w) / 2; y = g.y - gap - h; break;
 					}
 				}
-				parent = parent ?? graph.getDefaultParent();
+				parent = parent ?? drawParent();
 				if (x === undefined || y === undefined) {
 					const spot = freeSpot(parent);
 					x = x ?? spot.x;
@@ -750,7 +805,7 @@ Draw.loadPlugin((ui: any) => {
 			case "addEdge": {
 				const source = resolve(op.source, "source");
 				const target = resolve(op.target, "target");
-				const parent = op.parent ? resolve(op.parent, "parent") : graph.getDefaultParent();
+				const parent = op.parent ? resolve(op.parent, "parent") : drawParent();
 				const style = buildStyle(
 					op.style ??
 						"edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;",
@@ -880,7 +935,7 @@ Draw.loadPlugin((ui: any) => {
 			case "layout":
 				throw new Error("internal: layout ops are run by applyOps");
 			case "insertXml": {
-				const parent = op.parent ? resolve(op.parent, "parent") : graph.getDefaultParent();
+				const parent = op.parent ? resolve(op.parent, "parent") : drawParent();
 				const added = insertXml(op.xml, parent, resolve, idMap, op.dx, op.dy);
 				added.forEach((c) => touched.add(c));
 				return added.map((c) => c.id);
@@ -890,7 +945,7 @@ Draw.loadPlugin((ui: any) => {
 				for (const layer of layers()) existing.push(...(model.getChildren(layer) || []));
 				refuseHeld("Replacing the page", existing, true);
 				if (existing.length > 0) graph.removeCells(existing, true);
-				const added = insertXml(op.xml, graph.getDefaultParent(), resolve, idMap);
+				const added = insertXml(op.xml, drawParent(), resolve, idMap);
 				added.forEach((c) => touched.add(c));
 				return added.map((c) => c.id);
 			}
@@ -1003,7 +1058,9 @@ Draw.loadPlugin((ui: any) => {
 			if (ref === undefined || ref === null || ref === "") {
 				throw new Error(`Missing ${what}`);
 			}
-			const cell = model.getCell(idMap[ref] ?? ref);
+			const found = model.getCell(idMap[ref] ?? ref);
+			// (notes are reached with the notes tools only)
+			const cell = found && !notes.inNotes(found) ? found : undefined;
 			if (!cell) {
 				throw new Error(`Unknown cell ${what} "${ref}". Use ids from drawio_get_diagram or tempIds defined earlier in this batch.`);
 			}
@@ -1945,7 +2002,7 @@ Draw.loadPlugin((ui: any) => {
 			for (const c of [ch.cell, ch.child]) if (c && c !== model.getRoot()) touched.add(c);
 		}
 		for (const cell of touched) {
-			if (pending.has(cell.id)) continue;
+			if (pending.has(cell.id) || notes.inNotes(cell)) continue;
 			if (model.contains(cell)) review.before.set(cell.id, snapCell(cell));
 			else forgetSubtree(review.before, cell.id);
 		}
@@ -2291,6 +2348,8 @@ Draw.loadPlugin((ui: any) => {
 		const cloneMap: Record<string, any> = {};
 		const lookup = graph.createCellLookup([root]);
 		copy.root = model.cloneCells([root], true, cloneMap)[0];
+		// A copy of a page is a copy of its diagram: the notes left on the page stay with it alone.
+		for (const l of [...(copy.root.children ?? [])]) if (notes.isNotesLayer(l)) copy.root.remove(copy.root.getIndex(l));
 		// Gives the copies new ids, as draw.io's Duplicate does.
 		const ids = new W.mxGraphModel();
 		ids.prefix = W.Editor.guid() + "-";
@@ -3269,7 +3328,7 @@ Draw.loadPlugin((ui: any) => {
 				sendEvent(await serialized(() => applyOps(data)));
 				break;
 			case "aiSetSelection": {
-				const cells = data.cellIds.map((id) => model.getCell(id)).filter(Boolean);
+				const cells = data.cellIds.map((id) => model.getCell(id)).filter((c) => c && !notes.inNotes(c));
 				graph.setSelectionCells(cells);
 				if (data.reveal && cells.length > 0) {
 					graph.scrollCellToVisible(cells[0], true);
@@ -3317,6 +3376,9 @@ Draw.loadPlugin((ui: any) => {
 				break;
 			case "aiPages":
 				sendEvent(await serialized(() => pagesOp(data)));
+				break;
+			case "aiNotes":
+				sendEvent(await serialized(() => notes.run(data)));
 				break;
 		}
 	});
