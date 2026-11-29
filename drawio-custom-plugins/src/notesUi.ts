@@ -86,8 +86,14 @@ export function mountNotesUi(host: NotesUiHost) {
 		}
 	};
 
+	const PAGE_CHANGED = "The page changed before the note was saved, so it was not: notes are left on the page shown.";
+
+	/** A change, queued behind any AI batch; it is for the page shown now, and is not made on another. */
 	const run = async (action: Omit<AiNotesAction, "action">): Promise<AiNotesEvent> => {
-		const r = await host.serialize(() => host.notes.run({ action: "aiNotes", ...action } as AiNotesAction));
+		const page = ui.currentPage;
+		const r = await host.serialize(() =>
+			ui.currentPage !== page ? ({ event: "aiNotes", message: { action: "aiNotes", ...action }, notes: [], error: PAGE_CHANGED } as AiNotesEvent) : host.notes.run({ action: "aiNotes", ...action } as AiNotesAction)
+		);
 		if (r.error) say(r.error);
 		refresh();
 		return r;
@@ -358,17 +364,22 @@ export function mountNotesUi(host: NotesUiHost) {
 		field.rows = 3;
 		field.maxLength = 4000;
 		Object.assign(field.style, { width: "100%", boxSizing: "border-box", font: "13px system-ui, sans-serif", border: "none", outline: "none", resize: "none", background: "transparent", color: "inherit" });
-		const save = () => {
+		let saving = false;
+		const save = async () => {
 			const text = field.value.trim();
-			closeAsk();
-			if (!text) return;
-			void run({ op: "add", text, cellIds: ids, ...(spot ? { x: Math.round(spot.x), y: Math.round(spot.y) } : {}), author: author || undefined });
+			if (!text) return closeAsk();
+			if (saving) return;
+			saving = true;
+			// (closed once it is kept: a note that could not be is still here to try again)
+			const r = await run({ op: "add", text, cellIds: ids, ...(spot ? { x: Math.round(spot.x), y: Math.round(spot.y) } : {}), author: author || undefined });
+			saving = false;
+			if (!r.error && asking === box) closeAsk();
 		};
 		field.addEventListener("keydown", (e) => {
 			e.stopPropagation();
 			if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
 				e.preventDefault();
-				save();
+				void save();
 			} else if (e.key === "Escape") {
 				e.preventDefault();
 				closeAsk();
@@ -376,7 +387,7 @@ export function mountNotesUi(host: NotesUiHost) {
 		});
 		const actions = document.createElement("div");
 		Object.assign(actions.style, { display: "flex", gap: "6px", justifyContent: "flex-end" });
-		actions.append(button("Cancel", "Leave no note", closeAsk), button("Save note", "Keep it in the diagram (Enter)", save, "save-note"));
+		actions.append(button("Cancel", "Leave no note", closeAsk), button("Save note", "Keep it in the diagram (Enter)", () => void save(), "save-note"));
 		box.append(field, actions);
 		document.body.appendChild(box);
 		asking = box;
@@ -391,8 +402,14 @@ export function mountNotesUi(host: NotesUiHost) {
 	async function saveDrafts(drafts: DraftNote[]): Promise<number[]> {
 		const failed: number[] = [];
 		let why = "";
+		const page = ui.currentPage;
 		await host.serialize(() => {
 			drafts.forEach((d, i) => {
+				if (ui.currentPage !== page) {
+					failed.push(i);
+					why ||= PAGE_CHANGED;
+					return;
+				}
 				const r = host.notes.run({ action: "aiNotes", op: "add", text: d.text, cellIds: d.cellIds, x: d.x, y: d.y, author: author || undefined });
 				if (r.error) {
 					failed.push(i);

@@ -2983,9 +2983,13 @@ Draw.loadPlugin((ui: any) => {
 		if (send) send.disabled = markup.marks.length === 0;
 	}
 
+	let savingMarks = false;
+
 	/** The marks as notes, kept in the diagram: each mark's words (or the instructions), on what it marks. */
 	function saveMarkupAsNotes() {
-		if (!markup || markup.marks.length === 0) return;
+		// (once at a time: a second click while the first waits behind an AI batch would keep every mark twice)
+		if (!markup || markup.marks.length === 0 || savingMarks) return;
+		savingMarks = true;
 		const asked = markup.instructions.value.trim();
 		const label = (id?: string) => (id ? plainLabel(model.getCell(id)) || id : "");
 		// (an end in empty space is said by where it is: the note is pinned to the other end)
@@ -3005,13 +3009,16 @@ Draw.loadPlugin((ui: any) => {
 		// (a mark on a shape is pinned to the shape, not to where the mark was drawn)
 		for (const d of drafts) if (d.cellIds.length) Object.assign(d, { x: undefined, y: undefined });
 		const usable = drafts.map((d, i) => ({ d, i })).filter(({ d }) => d.text);
+		// (the marks themselves, not their places: one can be undone, and another drawn, while the save waits)
+		const submitted = marks.slice();
 		void notesUi.saveDrafts(usable.map(({ d }) => d)).then((failed) => {
-			if (!markup || markup.marks !== marks) return;
+			savingMarks = false;
+			if (!markup) return;
 			// Marks kept as notes go; the ones that could not be (and any without words) stay to try again.
 			const lost = new Set(failed.map((k) => usable[k].i));
-			const kept = new Set(usable.map(({ i }) => i).filter((i) => !lost.has(i)));
-			if (kept.size === marks.length) return setMarkup(false);
-			markup.marks = marks.filter((_, i) => !kept.has(i));
+			const saved = new Set(usable.filter(({ i }) => !lost.has(i)).map(({ i }) => submitted[i]));
+			markup.marks = markup.marks.filter((m) => !saved.has(m));
+			if (markup.marks.length === 0) return setMarkup(false);
 			paintMarkup();
 			renderMarkupBar();
 		});
