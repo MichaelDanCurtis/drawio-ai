@@ -256,6 +256,7 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 		} else {
 			// (the plain run: no agent, nothing else asked for)
 			await runNotes(w, server, config, log);
+			await runNotesUi(w, config, log);
 		}
 		const model2 = JSON.parse((await rpc("tools/call", { name: "drawio_get_diagram", arguments: {} })).result.content[0].text);
 		log("cellsAfter", model2.totalCells);
@@ -1673,6 +1674,91 @@ async function runNotes(w: DiagramWindow, server: StaticServer, config: E2eConfi
 		again.win.destroy();
 	}
 	log("notes", { left: 2, resolved: 1, layerOnTop: true, hiddenFromTools: true, svgBytes: svg.bytes, keptThroughReject: true, ownDuplicateCopiesNone: true, reopened: true });
+}
+
+/** The editor's own notes UI, through real clicks: pins, a note's card, the list, Add note, markup's Save as notes. */
+async function runNotesUi(w: DiagramWindow, config: E2eConfig, log: (k: string, v: unknown) => void): Promise<void> {
+	const ed = w.editorView.webContents;
+	const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+	const fail = (what: string): never => {
+		throw new Error(`notes UI: ${what}`);
+	};
+	const js = (code: string) => ed.executeJavaScript(code);
+	const shot = async (name: string) => fs.writeFileSync(path.join(config.out, name), (await ed.capturePage()).toPNG());
+	const click = async (x: number, y: number, button: "left" | "right" = "left") => {
+		ed.sendInputEvent({ type: "mouseDown", x: Math.round(x), y: Math.round(y), button, clickCount: 1 });
+		await pause(40);
+		ed.sendInputEvent({ type: "mouseUp", x: Math.round(x), y: Math.round(y), button, clickCount: 1 });
+		await pause(250);
+	};
+	const rectOf = async (selector: string) => js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+	const list = async (all = true) => (await w.client.aiNotes({ op: "list", includeResolved: all })).notes;
+	const pins = async () => js(`document.querySelectorAll("[data-ai-note-pin]").length`);
+	w.client.aiNotesConfig({ author: "Tester" });
+	await pause(300);
+	const openHere = (await list(false)).length;
+	if ((await pins()) !== openHere || openHere < 1) fail(`the canvas shows ${await pins()} pins for ${openHere} open notes`);
+
+	// A pin opens its note's card; the text is shown as text, never as markup
+	const shape = (await w.client.aiGetModel({ scope: "page", includeStyles: false, maxCells: 5000 })).cells.find((c: any) => c.kind === "vertex" && c.label);
+	const sly = `<img src=x onerror="document.title='run'"> & a <b>bold</b> claim`;
+	const left = await w.client.aiNotes({ op: "add", text: sly, cellIds: [shape!.id], author: "Someone" });
+	await pause(300);
+	const pin = await rectOf(`[data-ai-note-pin="${left.note!.id}"]`);
+	if (!pin) fail("the new note has no pin");
+	await click(pin.x, pin.y);
+	const cardShown = await js(`(() => { const c = document.querySelector("[data-ai-note-card]"); return c && { text: c.querySelector("[data-ai-note-text]").textContent, markup: c.querySelectorAll("img, b").length }; })()`);
+	if (!cardShown || cardShown.text !== sly || cardShown.markup !== 0) fail(`the card does not show the note's words as text: ${JSON.stringify(cardShown)}`);
+	await shot("notes-card.png");
+	await js(`document.querySelector("[data-ai-note-card] [data-ai-note-action=resolve]").click()`);
+	await pause(300);
+	const resolvedByHand = (await list()).find((n) => n.id === left.note!.id);
+	if (!resolvedByHand?.resolved || resolvedByHand.resolved.by !== "Tester" || (await pins()) !== openHere) fail(`Resolve on the card did not resolve the note: ${JSON.stringify(resolvedByHand)}`);
+
+	// The list: open notes, resolved ones on asking, and Reopen
+	w.client.aiNotesConfig({ showList: true });
+	await pause(300);
+	const rowsOpen = await js(`document.querySelectorAll("[data-ai-notes-panel] [data-ai-note-row]").length`);
+	await js(`document.querySelector("[data-ai-notes-panel] [data-ai-note-action=toggle-resolved]").click()`);
+	await pause(300);
+	const rowsAll = await js(`document.querySelectorAll("[data-ai-notes-panel] [data-ai-note-row]").length`);
+	await shot("notes-list.png");
+	await js(`document.querySelector('[data-ai-notes-panel] [data-ai-note-row="${left.note!.id}"] [data-ai-note-action=reopen]').click()`);
+	await pause(300);
+	const reopened = (await list()).find((n) => n.id === left.note!.id);
+	if (rowsOpen !== openHere || rowsAll !== (await list()).length || reopened?.resolved) fail(`the list is off: ${JSON.stringify({ rowsOpen, openHere, rowsAll, reopened })}`);
+	w.client.aiNotesConfig({ showList: false });
+
+	// Add note, from the right-click menu on a selected shape
+	await js(`(() => { const g = hediet_DbgUi.editor.graph; g.setSelectionCells([g.getModel().getCell(${JSON.stringify(shape!.id)})]); })()`);
+	const at = await js(`(() => { const g = hediet_DbgUi.editor.graph; const s = g.view.getState(g.getModel().getCell(${JSON.stringify(shape!.id)})); const r = g.container.getBoundingClientRect(); return { x: r.left + s.getCenterX() - g.container.scrollLeft, y: r.top + s.getCenterY() - g.container.scrollTop }; })()`);
+	await click(at.x, at.y, "right");
+	// (draw.io selects what is under the pointer as its menu opens: the note goes on that)
+	const under = await js(`hediet_DbgUi.editor.graph.getSelectionCells().map((c) => c.id)`);
+	const item = await js(`(() => { const td = Array.from(document.querySelectorAll(".mxPopupMenu td")).find((t) => /^Add note on this/.test(t.textContent || "")); if (!td) return null; const r = td.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+	if (!item) fail("the right-click menu has no Add note");
+	await click(item.x, item.y);
+	const typed = await js(`(() => { const f = document.querySelector("[data-ai-note-new] textarea"); if (!f) return false; f.value = "Added by hand"; f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); return true; })()`);
+	await pause(300);
+	const byHand = (await list()).find((n) => n.text === "Added by hand");
+	if (!typed || !byHand || under.length !== 1 || byHand.targets[0]?.id !== under[0] || byHand.author !== "Tester") fail(`Add note did not leave a note on the shape: ${JSON.stringify(byHand)}`);
+
+	// Markup's Save as notes: a note mark on the shape becomes a note on it
+	await js(`hediet_DbgUi.editor.graph.clearSelection()`);
+	w.client.aiSetMarkupMode(true);
+	await pause(300);
+	await js(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }))`);
+	await click(at.x, at.y);
+	const marked = await js(`(() => { const i = document.querySelector("[data-ai-markup-note]"); if (!i) return false; i.value = "From markup"; i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); return true; })()`);
+	await pause(300);
+	const saved = await js(`(() => { const b = document.querySelector('[data-ai-markup="save-notes"]'); if (!b) return false; b.click(); return true; })()`);
+	await pause(400);
+	const fromMarkup = (await list()).find((n) => n.text === "From markup");
+	// (markup finds the innermost shape under the mark, which may be inside what the right-click selected)
+	if (!marked || !saved || !fromMarkup || fromMarkup.targets.length !== 1 || !fromMarkup.targets[0].exists) fail(`Save as notes did not keep the mark: ${JSON.stringify({ marked, saved, fromMarkup })}`);
+	await shot("notes-pins.png");
+	w.client.aiNotesConfig({ showList: false });
+	log("notesUi", { pins: openHere, cardAsText: true, resolvedOnCard: true, listRows: [rowsOpen, rowsAll], reopened: true, addedByHand: true, savedFromMarkup: true });
 }
 
 async function rpcTool(w: DiagramWindow, name: string, args: unknown): Promise<unknown> {

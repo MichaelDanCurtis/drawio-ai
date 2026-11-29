@@ -351,6 +351,7 @@ export class DiagramWindow implements DocumentWindow {
 		if ("chat" in patch || "chatWidth" in patch) this.layout();
 		if ("appearance" in patch || "chat" in patch) this.sendEditorPrefs();
 		if ("shapes" in patch || "workshop" in patch) this.sendShapes();
+		if ("sharing" in patch && this.loaded) this.client.aiNotesConfig({ author: _s.sharing.name });
 		// (a catalog-only change is a chat recording what its agent offers: nothing to redraw, unless
 		// this chat is answered through an API key, whose models are the ones the provider listed)
 		if ("models" in patch || "agents" in patch || "appearance" in patch || "chat" in patch) this.chat.settingsChanged("agents" in patch);
@@ -598,6 +599,8 @@ export class DiagramWindow implements DocumentWindow {
 			await c.whenLoaded(30_000);
 			this.loaded = true;
 			this.sendEditorPrefs();
+			// The editor's notes UI; a note left by hand is signed with the name set in Settings → Sharing (none when empty).
+			c.aiNotesConfig({ enabled: true, author: settings().sharing.name });
 			// (a page that has just loaded has no palettes)
 			this.shapesSent = undefined;
 			this.sendShapes();

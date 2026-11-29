@@ -257,6 +257,15 @@ export class CustomizedDrawioClient extends DrawioClient<
 		return response.model;
 	}
 
+	private notesConfig: { enabled?: boolean; author?: string } | undefined;
+
+	/** Turns the editor's notes UI on (kept for a page loaded again), names who leaves notes by hand, shows or hides the list. */
+	public aiNotesConfig(cfg: { enabled?: boolean; author?: string; showList?: boolean | "toggle" }): void {
+		const { showList, ...kept } = cfg;
+		this.notesConfig = { ...this.notesConfig, ...kept };
+		this.sendCustomAction({ action: "aiNotesConfig", ...cfg });
+	}
+
 	/** Reads or changes the notes left on the diagram (drawio_get_notes, drawio_add_note, drawio_resolve_note). */
 	public async aiNotes(request: Omit<AiNotesAction, "action">): Promise<AiNotesEvent> {
 		const response = await this.aiRequest({ action: "aiNotes", ...request });
@@ -547,6 +556,8 @@ export class CustomizedDrawioClient extends DrawioClient<
 				this.aiPluginLoaded = true;
 				this.latestReview = undefined;
 				this.aiPluginWaiters.splice(0).forEach((resolve) => resolve());
+				// (a page loaded again has the notes UI off until it is told)
+				if (this.notesConfig) this.sendCustomAction({ action: "aiNotesConfig", ...this.notesConfig });
 			}
 			this.onCustomPluginLoadedEmitter.emit({ pluginId: evt.pluginId });
 		} else if (evt.event === "focusChanged") {

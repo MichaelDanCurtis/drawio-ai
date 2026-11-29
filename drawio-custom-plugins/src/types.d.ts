@@ -4,7 +4,7 @@ declare type CustomDrawioAction = UpdateVerticesAction | AddVerticesAction | Get
     | AiGetModelAction | AiApplyOpsAction | AiSetSelectionAction | AiSetLassoModeAction
     | AiSetStatusAction | AiOpenPromptAction | AiExportImageAction | AiSearchShapesAction
     | AiResolveReviewAction | AiSetMarkupModeAction | AiSetBadgesAction | AiExportVsdxAction | AiImportDiagramAction
-    | AiPagesAction | AiExportPdfAction | AiPrintPdfAction | AiNotesAction
+    | AiPagesAction | AiExportPdfAction | AiPrintPdfAction | AiNotesAction | AiNotesConfigAction
     | DesktopPrefsAction | DesktopPresentationAction | DesktopPresentationToursAction | DesktopReportStateAction
     | DesktopShapesAction | DesktopInsertShapeAction | DesktopReportShapeSetsAction | DesktopSetShapeSetAction | DesktopGalleryResultsAction;
 declare type CustomDrawioEvent = NodeSelectedEvent | GetVerticesResultEvent
@@ -339,6 +339,15 @@ declare interface AiNotesAction {
     /** resolve: what was done about it, and by whom. */
     resolution?: string;
     by?: string;
+}
+
+/** Turns on the editor's notes UI (pins, the list, Add note), names who leaves notes by hand, shows or hides the list. */
+declare interface AiNotesConfigAction {
+    action: "aiNotesConfig";
+    enabled?: boolean;
+    /** The name a note left by hand is signed with (the user's choice; none when empty). */
+    author?: string;
+    showList?: boolean | "toggle";
 }
 
 declare interface AiNotesEvent {

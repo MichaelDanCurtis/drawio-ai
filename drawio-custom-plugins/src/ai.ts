@@ -5,6 +5,7 @@ import { printPdf } from "./pdf/PrintPdf";
 import { importDiagram } from "./import/importDiagram";
 import { liveState } from "./liveState";
 import { createNotes, RESERVED_ATTRS } from "./notes";
+import { mountNotesUi, DraftNote } from "./notesUi";
 
 const RESERVED_ATTRS_LIST = [...RESERVED_ATTRS];
 
@@ -2818,7 +2819,8 @@ Draw.loadPlugin((ui: any) => {
 
 	function cellAtView(view: Pt, verticesOnly: boolean): any | undefined {
 		const cell = graph.getCellAt(view.x, view.y, null, true, !verticesOnly);
-		return cell && !isLayer(cell) && cell !== model.getRoot() ? cell : undefined;
+		// (a note, with its layer shown, is not what a mark is about)
+		return cell && !isLayer(cell) && cell !== model.getRoot() && !notes.inNotes(cell) ? cell : undefined;
 	}
 
 	function describeCellForPrompt(id: string | undefined): string {
@@ -2981,6 +2983,27 @@ Draw.loadPlugin((ui: any) => {
 		if (send) send.disabled = markup.marks.length === 0;
 	}
 
+	/** The marks as notes, kept in the diagram: each mark's words (or the instructions), on what it marks. */
+	function saveMarkupAsNotes() {
+		if (!markup || markup.marks.length === 0) return;
+		const asked = markup.instructions.value.trim();
+		const label = (id?: string) => (id ? plainLabel(model.getCell(id)) || id : "");
+		const drafts: DraftNote[] = markup.marks.map((m) => {
+			if (m.kind === "note") return { text: m.text || asked, cellIds: m.cell ? [m.cell] : [], x: m.at.x, y: m.at.y };
+			if (m.kind === "arrow") {
+				const ends = [m.fromCell, m.toCell].filter((id): id is string => !!id);
+				const what = `Connect ${label(m.fromCell) || "here"} → ${label(m.toCell) || "there"}`;
+				return { text: m.note || asked || what, cellIds: ends, x: (m.from.x + m.to.x) / 2, y: (m.from.y + m.to.y) / 2 };
+			}
+			return { text: asked || `Remove ${m.cells.map((id) => label(id)).filter(Boolean).join(", ") || "this"}`, cellIds: m.cells, x: m.points[0]?.x, y: m.points[0]?.y };
+		});
+		// (a mark on a shape is pinned to the shape, not to where the mark was drawn)
+		for (const d of drafts) if (d.cellIds.length) Object.assign(d, { x: undefined, y: undefined });
+		const usable = drafts.filter((d) => d.text);
+		setMarkup(false);
+		notesUi.saveDrafts(usable);
+	}
+
 	function sendMarkup() {
 		if (!markup || markup.marks.length === 0) return;
 		const { prompt, cellIds } = markupPrompt(markup.marks, markup.instructions.value.trim());
@@ -3079,6 +3102,7 @@ Draw.loadPlugin((ui: any) => {
 		count.setAttribute("data-ai-markup-count", "");
 		count.style.opacity = ".7";
 		bar.appendChild(count);
+		if (notesUi.enabled) button("Save as notes", "save-notes", "Keep the marks as notes in the diagram, for later", saveMarkupAsNotes);
 		const send = button("Send to AI", "send", "Send all marks as one request (Enter)", sendMarkup);
 		Object.assign(send.style, { background: ACCENT, borderColor: ACCENT, color: "white" });
 		button("✕", "close", "Leave markup mode (Esc)", () => setMarkup(false));
@@ -3209,6 +3233,21 @@ Draw.loadPlugin((ui: any) => {
 	const isImageCell = (cell: any) => !!cell && model.isVertex(cell) && /(^|;)(image|shape=image)(;|$)|(^|;)image=/.test(cell.style || "");
 
 	// Context menu entries.
+	const notesUi = mountNotesUi({
+		ui,
+		notes,
+		themed,
+		isDark,
+		findPage: (ref) => {
+			try {
+				return findPage(ref);
+			} catch {
+				return undefined;
+			}
+		},
+		askAi: (prompt) => sendEvent({ event: "aiAsk", prompt, cellIds: [] }),
+	});
+
 	const menus = ui.menus;
 	const originalCreatePopupMenu = menus.createPopupMenu;
 	menus.createPopupMenu = function (menu: any, cell: any, evt: any) {
@@ -3217,6 +3256,14 @@ Draw.loadPlugin((ui: any) => {
 		menu.addItem("✦ Ask AI…  (Alt+K)", null, () => openPrompt());
 		menu.addItem("✦ Lasso select for AI  (Alt+L)", null, () => setLasso(true));
 		menu.addItem("✦ Mark up for AI  (Alt+M)", null, () => setMarkup(true));
+		if (notesUi.enabled) {
+			const x = W.mxEvent.getClientX(evt);
+			const y = W.mxEvent.getClientY(evt);
+			const on = graph.getSelectionCells().filter((c: any) => !notes.inNotes(c));
+			menu.addSeparator();
+			menu.addItem(on.length ? `Add note on ${on.length === 1 ? "this" : `these ${on.length}`}…` : "Add note here…", null, () => notesUi.addNote(on, x, y));
+			menu.addItem("Notes…", null, () => notesUi.togglePanel());
+		}
 		const selected = graph.getSelectionCells();
 		if (selected.length === 1 && model.isVertex(selected[0]) && (isImageCell(selected[0]) || !plainLabel(selected[0]))) {
 			menu.addItem("✦ Convert image to diagram", null, () => void convertToDiagram(selected[0]));
@@ -3379,6 +3426,9 @@ Draw.loadPlugin((ui: any) => {
 				break;
 			case "aiNotes":
 				sendEvent(await serialized(() => notes.run(data)));
+				break;
+			case "aiNotesConfig":
+				notesUi.configure(data);
 				break;
 		}
 	});

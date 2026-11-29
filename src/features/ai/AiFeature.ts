@@ -165,6 +165,15 @@ export class AiFeature {
 			vscode.commands.registerCommand("drawio-ai.rejectChanges", () =>
 				this.targetEditor()?.drawioClient.aiResolveReview("reject")
 			),
+			vscode.commands.registerCommand("drawio-ai.notes", () => {
+				const editor = this.targetEditor();
+				if (editor) {
+					editor.webviewPanel.reveal();
+					editor.drawioClient.aiNotesConfig({ showList: "toggle" });
+				} else {
+					void vscode.window.showInformationMessage("Open a draw.io diagram to see its notes.");
+				}
+			}),
 			vscode.commands.registerCommand("drawio-ai.markup", () => {
 				const editor = this.targetEditor();
 				if (editor) {
@@ -617,6 +626,8 @@ export class AiFeature {
 			}),
 		];
 		subs.push(this.codeLinks.hook(editor));
+		// The editor's notes UI (pins, the list, Add note). VS Code has no name of the user's to sign notes with.
+		editor.drawioClient.aiNotesConfig({ enabled: true });
 		editor.webviewPanel.onDidDispose(() => subs.forEach((s) => s.dispose()));
 	}
 }
