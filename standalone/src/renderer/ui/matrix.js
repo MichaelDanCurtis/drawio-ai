@@ -200,7 +200,7 @@ export function mountMatrix(opts = {}) {
   if (typeof MutationObserver !== "undefined") {
     // the app's pages say which matrix they want on <html data-matrix>, and their theme on data-theme
     const mo = new MutationObserver(() => api.setMode(doc.documentElement.dataset.matrix || mode));
-    mo.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-matrix", "data-theme"] });
+    mo.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-matrix", "data-theme", "data-look"] });
     off.push(() => mo.disconnect());
   }
 

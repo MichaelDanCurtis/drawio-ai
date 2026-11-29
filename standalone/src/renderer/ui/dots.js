@@ -439,7 +439,7 @@ export function mountDotField(canvas, opts = {}, { label } = {}) {
   cleanups.push(() => scheme?.removeEventListener("change", onScheme));
   if (typeof MutationObserver !== "undefined") {
     const mo = new MutationObserver(onScheme);
-    mo.observe(win.document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    mo.observe(win.document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-look"] });
     cleanups.push(() => mo.disconnect());
   }
   if (typeof ResizeObserver !== "undefined") {

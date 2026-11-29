@@ -1,4 +1,5 @@
-import { app, BaseWindow, dialog, ipcMain, nativeTheme, shell, WebContentsView } from "electron";
+import { app, BaseWindow, dialog, ipcMain, shell, WebContentsView } from "electron";
+import { pageBackground } from "./look";
 import * as fs from "fs";
 import * as path from "path";
 import { ChatController, type ChatEditor } from "./chatController";
@@ -123,7 +124,7 @@ export class ExcalidrawWindow implements DocumentWindow {
 			minWidth: 800,
 			minHeight: 500,
 			title: "OmniDraw",
-			backgroundColor: nativeTheme.shouldUseDarkColors ? "#000000" : "#f3f2ef",
+			backgroundColor: pageBackground(),
 			show: false,
 		});
 		const prefs = (preload: string) => ({

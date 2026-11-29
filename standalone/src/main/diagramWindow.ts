@@ -1,4 +1,5 @@
 import { DrawioStorage } from "./drawioStorage";
+import { editorBackground, lookQuery } from "./look";
 import { cleanShapeSets, type ShapeSetGroup } from "./shapeSets";
 import { app, BaseWindow, dialog, ipcMain, nativeTheme, shell, WebContentsView } from "electron";
 import * as fs from "fs";
@@ -226,7 +227,7 @@ export class DiagramWindow implements DocumentWindow {
 			minWidth: 800,
 			minHeight: 500,
 			title: "OmniDraw",
-			backgroundColor: nativeTheme.shouldUseDarkColors ? "#1e1e22" : "#ffffff",
+			backgroundColor: editorBackground(),
 			show: false,
 		});
 		const prefs = (preload: string) => ({
@@ -429,7 +430,7 @@ export class DiagramWindow implements DocumentWindow {
 		const dark = nativeTheme.shouldUseDarkColors;
 		this.win.show();
 		this.editorView.webContents.focus();
-		void this.editorView.webContents.loadURL(`${server.editorUrl(this.id, { dark: "auto", localStorage: () => (this.storageSeen = storage.snapshot()) })}?icons=${settings().appearance.iconStyle}&toolbar=${settings().appearance.toolbar}&matrix=${settings().appearance.matrix}`);
+		void this.editorView.webContents.loadURL(`${server.editorUrl(this.id, { dark: "auto", localStorage: () => (this.storageSeen = storage.snapshot()) })}?icons=${settings().appearance.iconStyle}&toolbar=${settings().appearance.toolbar}&matrix=${settings().appearance.matrix}&${lookQuery()}`);
 		void this.chatView.webContents.loadURL(`${server.base}/chat.html`);
 		void dark;
 	}

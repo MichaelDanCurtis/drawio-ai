@@ -13,6 +13,7 @@ import { dialog, Menu, screen } from "electron";
 import type { StaticServer } from "./staticServer";
 import { runExcalidraw } from "./e2eExcalidraw";
 import { runHome } from "./e2eHome";
+import { runThemes } from "./e2eThemes";
 
 /** What a run asks of the app itself (main.ts): the same doors the menus and the start go through. */
 export interface AppCommands {
@@ -57,6 +58,8 @@ export interface E2eConfig {
 	map?: { recipe: string; input?: Record<string, string>; dialog?: boolean; askAgent?: boolean; digDeeper?: string };
 	/** Check Settings, themes, icon styles, the toolbar, the chat's menus, sliding and docking, and shape folders. */
 	polish?: boolean;
+	/** The colour themes: every page on the chosen theme and accent, live, the diagram unchanged; screenshots of each (e2eThemes.ts). */
+	themes?: boolean;
 	/** Check the Shape Workshop: gallery palettes, draw.io's search, Workshop search and insert, GitHub galleries, collections. */
 	workshop?: boolean;
 	/** Check the chat answered through an API key, with a stand-in provider (api/standIn.ts): nothing is sent anywhere, and the keychain is not asked. */
@@ -195,6 +198,8 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 			await runApiChat(w, server, config, log);
 		} else if (config.polish) {
 			await runPolish(w, server, config, log);
+		} else if (config.themes) {
+			await runThemes(w, server, config, log);
 		} else if (config.insights) {
 			await runInsights(w, config, log);
 		} else if (config.live) {

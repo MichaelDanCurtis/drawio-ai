@@ -92,6 +92,15 @@
 		}
 	}
 
+	/** The colour theme's colours for draw.io's light or dark mode (theme.js), or null without themes. */
+	function lookColours() {
+		var dark = typeof Editor.isDarkMode === "function" && Editor.isDarkMode();
+		return typeof window.omnidrawLookColours === "function" ? window.omnidrawLookColours(dark) : null;
+	}
+	/** Runs f whenever the colour theme or the accent changes (Settings → Appearance). */
+	function onLook(f) {
+		window.addEventListener("omnidraw-look", function () { try { f(); } catch (e) { /* the rest still recolours */ } });
+	}
 	function glyphUri(name, s) {
 		// draw.io inverts toolbar images in dark mode, so the icons are drawn in ink.
 		return window.DrawAIIcons ? window.DrawAIIcons.dataUri(name, s, { size: 24, color: "#141414" }) : "";
@@ -235,11 +244,14 @@
 				var live = window.DrawAIBrandmark.mount(dotsEl, {
 					size: 18,
 					colors: function () {
+						var t = lookColours();
+						if (t) return { on: t.ink, off: t["border-strong"], signal: t.signal };
 						var dark = typeof Editor.isDarkMode === "function" && Editor.isDarkMode();
 						return dark ? { on: "#ededed", off: "#333333", signal: "#e5262f" } : { on: "#141414", off: "#d2cfc8", signal: "#d71921" };
 					},
 				});
 				try { ui.addListener("darkModeChanged", function () { live.recolor(); }); } catch (e) { /* older draw.io */ }
+				onLook(function () { live.recolor(); });
 			} else {
 				dotsEl.innerHTML = [1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 2, 0, 0, 0].map(function (v) { return "<i" + (v === 1 ? " data-on" : v === 2 ? " data-signal" : "") + "></i>"; }).join("");
 			}
@@ -257,9 +269,9 @@
 		css.textContent = [
 			".drawai-mark { display: inline-flex !important; align-items: center; justify-content: center; width: 28px !important; flex: none; margin-right: 4px; cursor: pointer; background: none !important; filter: none !important; }",
 			".drawai-brandmark { display: inline-grid; grid-template-columns: repeat(4, 3px); gap: 2px; }",
-			".drawai-brandmark i { display: block; width: 3px; height: 3px; border-radius: 50%; background: light-dark(#d2cfc8, #333333); }",
-			".drawai-brandmark i[data-on] { background: light-dark(#141414, #ededed); }",
-			".drawai-brandmark i[data-signal] { background: light-dark(#d71921, #e5262f); }",
+			".drawai-brandmark i { display: block; width: 3px; height: 3px; border-radius: 50%; background: var(--drawai-border-strong, light-dark(#d2cfc8, #333333)); }",
+			".drawai-brandmark i[data-on] { background: var(--drawai-ink, light-dark(#141414, #ededed)); }",
+			".drawai-brandmark i[data-signal] { background: var(--drawai-signal, light-dark(#d71921, #e5262f)); }",
 			".drawai-mark:hover .drawai-brandmark i[data-on] { background: light-dark(#000000, #ffffff); }",
 			// the AI symbol opens the chat: an ordinary toolbar button, at the edge the chat comes from
 			".drawai-chat-toggle { margin-left: 2px !important; }",
@@ -292,6 +304,13 @@
 			var canvas = document.createElement("canvas");
 			back.appendChild(canvas);
 			var colours = function () {
+				var t = lookColours();
+				if (t) {
+					back.style.setProperty("--dot", t.dot);
+					back.style.setProperty("--ink", t.ink);
+					back.style.setProperty("--signal", t.signal);
+					return;
+				}
 				var dark = typeof Editor.isDarkMode === "function" && Editor.isDarkMode();
 				back.style.setProperty("--dot", dark ? "#7d7d7d" : "#8b8984");
 				back.style.setProperty("--ink", dark ? "#ededed" : "#141414");
@@ -310,6 +329,7 @@
 				if (!fieldLayer) return;
 				window.omnidrawFormatDots = fieldLayer;
 				try { ui.addListener("darkModeChanged", function () { colours(); fieldLayer.engine.readColours(); }); } catch (e) { /* older draw.io */ }
+				onLook(function () { colours(); fieldLayer.engine.readColours(); });
 			}).catch(function () { /* the panel is complete without it */ });
 		})();
 
@@ -325,7 +345,8 @@
 				holes: function () { return diagram && diagram.offsetWidth ? [diagram.getBoundingClientRect()] : []; },
 				colour: function (mode) {
 					var dark = typeof Editor.isDarkMode === "function" && Editor.isDarkMode();
-					return mode === "green" ? (dark ? "#6fd69b" : "#2f8f5b") : dark ? "#7d7d7d" : "#8b8984";
+					var t = mode === "green" ? null : lookColours();
+					return t ? t.dot : mode === "green" ? (dark ? "#6fd69b" : "#2f8f5b") : dark ? "#7d7d7d" : "#8b8984";
 				},
 			});
 			if (!matrixLayer) return;
@@ -333,6 +354,7 @@
 			// the diagram's place changes when panels open and close or the toolbar moves
 			if (typeof ResizeObserver !== "undefined" && diagram) new ResizeObserver(function () { matrixLayer.check(); }).observe(diagram);
 			try { ui.addListener("darkModeChanged", function () { matrixLayer.refresh(); }); } catch (e) { /* older draw.io */ }
+			onLook(function () { matrixLayer.refresh(); });
 		}).catch(function () { /* the editor is complete without it */ });
 
 		// ----- draw.io's own shape sets (what its "More Shapes" dialog chooses) live in the Shape Workshop -----

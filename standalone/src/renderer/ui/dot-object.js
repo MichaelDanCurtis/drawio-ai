@@ -706,7 +706,7 @@ export function mountDotObject(canvas, opts = {}) {
   on(motion, "change", () => o.setReducedMotion(reduced(win)));
   on(media(win, "(prefers-color-scheme: dark)"), "change", () => o.readColours());
   const mo = new MutationObserver(() => o.readColours());
-  mo.observe(win.document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  mo.observe(win.document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-look"] });
   const ro = new ResizeObserver(() => o.resize());
   ro.observe(canvas);
   const io = new IntersectionObserver((es) => {

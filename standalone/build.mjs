@@ -5,6 +5,7 @@ import { build } from "esbuild";
 import { copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { basename, dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
+import vm from "vm";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // `--out <folder>`: build somewhere else than `out` (the end-to-end run builds into `out-e2e`,
@@ -138,6 +139,21 @@ for (const f of ["chat.html", "mapper.html", "live.html", "settings.html", "work
 // The app's look (omni-design): tokens, motion, the dot layers, and the self-hosted fonts.
 mkdirSync(join(out, "ui/fonts"), { recursive: true });
 for (const f of readdirSync(join(here, "src/renderer/ui"))) copyFileSync(join(here, "src/renderer/ui", f), join(out, "ui", f));
+// The colour themes, from one source (src/palettes/palettes.ts): the pages' CSS (ui/palettes.css)
+// and script (ui/palettes.js), and the same code inside theme.js for draw.io's chrome (theme.js
+// keeps a marker for it; the VS Code extension copies theme.js without it and has the Omni look).
+{
+	const bundle = (entry) =>
+		build({ entryPoints: [join(here, "src/palettes", entry)], bundle: true, write: false, format: "iife", globalName: "OmniPalettes", platform: "browser", target: "es2022", charset: "ascii", minify: true, logLevel: "warning" }).then((r) => r.outputFiles[0].text);
+	const [pure, page] = await Promise.all([bundle("palettes.ts"), bundle("page.ts")]);
+	writeFileSync(join(out, "ui/palettes.js"), page);
+	const scope = {};
+	vm.runInNewContext(pure, scope);
+	writeFileSync(join(out, "ui/palettes.css"), scope.OmniPalettes.paletteCss());
+	const theme = readFileSync(join(out, "theme.js"), "utf8");
+	if (!theme.includes("/*__OMNI_PALETTES__*/")) throw new Error("theme.js has lost its place for the colour themes (/*__OMNI_PALETTES__*/)");
+	writeFileSync(join(out, "theme.js"), theme.replace("/*__OMNI_PALETTES__*/", () => pure));
+}
 for (const [pkg, files] of Object.entries({
 	"space-grotesk": ["latin-400-normal", "latin-ext-400-normal", "latin-500-normal", "latin-ext-500-normal"],
 	"space-mono": ["latin-400-normal", "latin-ext-400-normal"],

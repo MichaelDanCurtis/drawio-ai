@@ -7,7 +7,14 @@
  * Also loaded by the VS Code extension's editor. A host that cannot put the look in the
  * page's address sets window.omnidrawConfig first: { base, matrix, ... } (base is where
  * /ui and /plugin are served from; the desktop app serves them from the page's own address).
+ *
+ * Colour themes (Settings → Appearance → Theme, and the accent): the desktop app's build puts
+ * src/palettes/palettes.ts in place of the marker below, as OmniPalettes. The theme and the
+ * accent come in the page's address (?palette=&accent=) and change live through
+ * window.omnidrawApplyLook. Without OmniPalettes (the VS Code extension copies this file as it
+ * is) the editor has the Omni look written out below, as before themes.
  */
+/*__OMNI_PALETTES__*/
 (function () {
 	var CFG = window.omnidrawConfig || {};
 	var BASE = CFG.base || "";
@@ -32,12 +39,12 @@
 		"}",
 		".geEditor, .mxPopupMenu, .geDialog, .geToolbarContainer, .geFormatContainer, .geSidebarContainer, .geFooterContainer { font-family: 'Space Grotesk', -apple-system, system-ui, sans-serif !important; }",
 		// the blue "+ More Shapes" and dialog primary buttons become ink pills
-		".gePrimaryBtn, .geBtn.gePrimaryBtn, .geSidebarContainer .geBtn.gePrimaryBtn { background: light-dark(#141414, #ededed) !important; color: light-dark(#ffffff, #000000) !important; border-color: transparent !important; border-radius: 999px !important; box-shadow: none !important; }",
-		".gePrimaryBtn:hover { background: light-dark(#000000, #ffffff) !important; }",
+		".gePrimaryBtn, .geBtn.gePrimaryBtn, .geSidebarContainer .geBtn.gePrimaryBtn { background: var(--drawai-accent, light-dark(#141414, #ededed)) !important; color: var(--drawai-accent-ink, light-dark(#ffffff, #000000)) !important; border-color: transparent !important; border-radius: 999px !important; box-shadow: none !important; }",
+		".gePrimaryBtn:hover { background: var(--drawai-accent-hover, light-dark(#000000, #ffffff)) !important; }",
 		// "+ More Shapes" under the shapes: a hairline row across the sidebar, in the labels' mono caps
-		".geSidebarFooter { padding: 8px 10px 10px !important; height: auto !important; box-sizing: border-box; border-top: 1px solid light-dark(#e6e4df, #222222); }",
-		".geSidebarFooter .geBtn.gePrimaryBtn { width: 100%; padding: 7px 12px !important; display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: transparent !important; color: light-dark(#3a3936, #c8c8c8) !important; border: 1px solid light-dark(#d2cfc8, #333333) !important; border-radius: 8px !important; font: 11px 'Space Mono', ui-monospace, monospace !important; letter-spacing: 0.08em; text-transform: uppercase; box-shadow: none !important; }",
-		".geSidebarFooter .geBtn.gePrimaryBtn:hover { background: light-dark(#ecebe7, #1c1c1c) !important; border-color: light-dark(#8b8984, #6b6b6b) !important; color: light-dark(#141414, #ededed) !important; }",
+		".geSidebarFooter { padding: 8px 10px 10px !important; height: auto !important; box-sizing: border-box; border-top: 1px solid var(--drawai-border, light-dark(#e6e4df, #222222)); }",
+		".geSidebarFooter .geBtn.gePrimaryBtn { width: 100%; padding: 7px 12px !important; display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: transparent !important; color: var(--drawai-ink-2, light-dark(#3a3936, #c8c8c8)) !important; border: 1px solid var(--drawai-border-strong, light-dark(#d2cfc8, #333333)) !important; border-radius: 8px !important; font: 11px 'Space Mono', ui-monospace, monospace !important; letter-spacing: 0.08em; text-transform: uppercase; box-shadow: none !important; }",
+		".geSidebarFooter .geBtn.gePrimaryBtn:hover { background: light-dark(var(--highlight-color, #ecebe7), var(--dark-highlight-color, #1c1c1c)) !important; border-color: light-dark(var(--strong-border-color, #8b8984), var(--dark-strong-border-color, #6b6b6b)) !important; color: var(--drawai-ink, light-dark(#141414, #ededed)) !important; }",
 		".geSidebarFooter .geBtn.gePrimaryBtn span { font-size: 14px !important; margin: 0 !important; line-height: 1; }",
 		"@font-face { font-family: 'Space Mono'; font-weight: 400; font-display: swap; src: url('/ui/fonts/space-mono-latin-400-normal.woff2') format('woff2'); }",
 		".geBtn { border-radius: 999px !important; transition: background 140ms cubic-bezier(0.25, 0.1, 0.25, 1), transform 90ms cubic-bezier(0.25, 0.1, 0.25, 1); }",
@@ -51,6 +58,31 @@
 	style.id = "drawai-theme";
 	style.textContent = STYLE;
 	(document.head || document.documentElement).appendChild(style);
+
+	// ----- the colour theme and the accent (after the look above, so they win) -----
+	var P = typeof OmniPalettes !== "undefined" ? OmniPalettes : null;
+	var param = function (k) { var m = new RegExp("[?&]" + k + "=([^&]*)").exec(location.search); return m ? decodeURIComponent(m[1]) : null; };
+	var look = { palette: CFG.palette || param("palette") || "omni", accent: CFG.accent || param("accent") || null };
+	var lookStyle = document.createElement("style");
+	lookStyle.id = "drawai-look";
+	(document.head || document.documentElement).appendChild(lookStyle);
+	function applyLook(next) {
+		if (!P) return;
+		look = { palette: P.isPaletteId(next && next.palette) ? next.palette : "omni", accent: P.cleanHex(next && next.accent) };
+		lookStyle.textContent = P.drawioCss(look.palette, look.accent);
+		var root = document.documentElement;
+		if (look.palette === "omni") root.removeAttribute("data-palette");
+		else root.setAttribute("data-palette", look.palette);
+		root.setAttribute("data-look", look.palette + (look.accent || ""));
+		try { window.dispatchEvent(new CustomEvent("omnidraw-look", { detail: look })); } catch (e) { /* old engines */ }
+	}
+	applyLook(look);
+	/** The app's main process calls this when Settings → Appearance changes. */
+	window.omnidrawApplyLook = applyLook;
+	/** The theme's colours (ui/tokens.css names) for light or dark: the toolbar's brandmark and dots use them. */
+	window.omnidrawLookColours = function (dark) {
+		return P ? P.tokens(P.palette(look.palette), dark ? "dark" : "light", look.accent) : null;
+	};
 	var matrix = CFG.matrix || (/[?&]matrix=([a-z]+)/.exec(location.search) || [])[1];
 	if (matrix) document.documentElement.setAttribute("data-drawai-matrix", matrix);
 	if (typeof Draw !== "undefined") Draw.loadPlugin(function () {});

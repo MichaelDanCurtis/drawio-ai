@@ -143,7 +143,10 @@
 		var scheme = root.matchMedia ? root.matchMedia("(prefers-color-scheme: dark)") : null;
 		var recolor = function () { readColors(); paint(); };
 		if (scheme && scheme.addEventListener) scheme.addEventListener("change", recolor);
-		if (reduce || opts.still || opts.pose) return { recolor: recolor, destroy: function () { if (scheme && scheme.removeEventListener) scheme.removeEventListener("change", recolor); el.textContent = ""; } };
+		// and the colour theme (Settings → Appearance), which the page marks on <html data-look>
+		var looks = root.MutationObserver ? new MutationObserver(recolor) : null;
+		if (looks) looks.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-look"] });
+		if (reduce || opts.still || opts.pose) return { recolor: recolor, destroy: function () { if (scheme && scheme.removeEventListener) scheme.removeEventListener("change", recolor); if (looks) looks.disconnect(); el.textContent = ""; } };
 
 		var visible = true, hidden = false, raf = 0, timer = 0, destroyed = false, step = 0;
 		var io = root.IntersectionObserver ? new IntersectionObserver(function (es) { visible = es[0] && es[0].isIntersecting; }) : null;
@@ -213,6 +216,7 @@
 				cancelAnimationFrame(raf);
 				clearTimeout(timer);
 				if (io) io.disconnect();
+				if (looks) looks.disconnect();
 				document.removeEventListener("visibilitychange", onVis);
 				el.textContent = "";
 			},

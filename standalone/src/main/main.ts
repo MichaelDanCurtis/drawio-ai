@@ -1,4 +1,5 @@
 import { app, dialog, Menu, MenuItemConstructorOptions, nativeTheme, session, shell, webContents, type WebContents } from "electron";
+import { currentLook, installLook } from "./look";
 import * as fs from "fs";
 import * as path from "path";
 import { adapterPackages, AGENTS } from "./agents";
@@ -478,6 +479,9 @@ app.whenReady().then(async () => {
 	}
 	await server.start();
 	blockRemoteRequests();
+	// the colour theme: in every page as it opens, and in the open ones when Settings changes it
+	server.look = currentLook;
+	installLook((u) => u.startsWith(server.base + "/"));
 	// the newest Claude Code and Codex adapters (so their model lists are today's), looked up in the background
 	useAdapterCache(path.join(app.getPath("userData"), "adapters.json"));
 	if (!process.env.DRAWAI_E2E) void refreshAdapterVersions(adapterPackages());

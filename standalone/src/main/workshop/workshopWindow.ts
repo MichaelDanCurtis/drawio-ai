@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { pageBackground } from "../look";
 import * as path from "path";
 import { paths } from "../paths";
 import { onSettingsChanged, settings } from "../settings";
@@ -79,7 +80,7 @@ export class WorkshopWindow {
 			minWidth: 720,
 			minHeight: 480,
 			title: "Shape Workshop",
-			backgroundColor: nativeTheme.shouldUseDarkColors ? "#000000" : "#f3f2ef",
+			backgroundColor: pageBackground(),
 			show: false,
 			webPreferences: { preload: path.join(paths.out, "preload-workshop.js"), contextIsolation: true, sandbox: true, nodeIntegration: false },
 		});
