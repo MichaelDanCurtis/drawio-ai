@@ -389,7 +389,7 @@ function cabinRules(): string {
 	const sel = ':root[data-palette="cabin"]';
 	const vars = (m: Mode) => `  --cabin-chrome: ${CABIN_CHROME[m]};\n  --cabin-stitch: ${m === "light" ? "#b9a893" : "#4d413c"};\n  --cabin-grain: ${GRAIN[m]};`;
 	return [
-		`${sel} {\n${vars("light")}\n  --cabin-glow: color-mix(in srgb, var(--accent) 38%, transparent);\n}`,
+		`${sel} {\n${vars("light")}\n}`,
 		`@media (prefers-color-scheme: dark) {\n  ${sel}:not([data-theme="light"]) {\n${vars("dark")}\n  }\n}`,
 		`${sel}[data-theme="dark"] {\n${vars("dark")}\n}`,
 		// the grain, in the page's own background (cards and panels on it stay smooth)
@@ -402,18 +402,31 @@ function cabinRules(): string {
 		// the accent glows around what has focus
 		`${sel}:not([data-accent]) .btn-primary { background: var(--cabin-chrome) !important; color: ${CABIN_CHROME_INK} !important; border-color: transparent !important; box-shadow: inset 0 1px 0 rgb(255 255 255 / 60%), 0 1px 2px rgb(0 0 0 / 35%); }`,
 		`${sel}:not([data-accent]) .btn-primary:hover { filter: brightness(1.06); }`,
-		`${sel} :focus-visible:not(.excalidraw *) { outline-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent), 0 0 14px var(--cabin-glow) !important; }`,
-		// fields and secondary buttons get a chrome rim; the chosen card and the active tab are lit
+		// fields and secondary buttons get a chrome rim
 		`${sel} textarea:not(.excalidraw *), ${sel} input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], .excalidraw *), ${sel} select:not(.excalidraw *), ${sel} .btn:not(.btn-primary, .btn-ghost, .btn-danger, .excalidraw *) { border-color: transparent !important; background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--cabin-chrome) border-box !important; }`,
 		`${sel} .msg.user { border: 1px solid transparent; background: linear-gradient(var(--surface-3), var(--surface-3)) padding-box, var(--cabin-chrome) border-box !important; }`,
-		`${sel} .style[aria-pressed="true"] { border-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent), 0 0 18px var(--cabin-glow) !important; }`,
-		`${sel} .tb.active { box-shadow: inset 0 2px 0 var(--accent), 0 -8px 16px -10px var(--cabin-glow) !important; }`,
 		// a seam of stitching above the chat's composer
 		`${sel} body > footer { border-top: 1px dashed var(--cabin-stitch) !important; }`,
+	].join("\n");
+}
+
+/**
+ * When the accent is a colour, every theme lights it the way Cabin does: a thin glowing line along
+ * the top of each window, a glow on the active tab, the chosen card and segment, and around what has
+ * focus. That is any theme with an accent chosen, and every theme but Omni and High contrast with
+ * their own (theirs is black or white). Nothing here moves.
+ */
+export const LIT = ':root:is([data-accent], [data-palette]:not([data-palette="contrast"]))';
+function litRules(): string {
+	const sel = LIT;
+	return [
+		`${sel} { --accent-glow: color-mix(in srgb, var(--accent) 38%, transparent); }`,
 		// the ambient line: a thin glowing rule along the top of the window
-		`${sel} body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 1px; z-index: 2147483001; pointer-events: none; background: linear-gradient(90deg, transparent, var(--accent) 18%, var(--accent) 82%, transparent); box-shadow: 0 0 10px 1px var(--cabin-glow); }`,
-		// active segments and the chips that mark what is chosen take the accent, lit
-		`${sel} .seg [aria-pressed="true"], ${sel} .seg .active { box-shadow: 0 0 0 1px var(--accent), 0 0 10px var(--cabin-glow); }`,
+		`${sel} body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 1px; z-index: 2147483001; pointer-events: none; background: linear-gradient(90deg, transparent, var(--accent) 18%, var(--accent) 82%, transparent); box-shadow: 0 0 10px 1px var(--accent-glow); }`,
+		`${sel} :focus-visible:not(.excalidraw *) { outline-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent), 0 0 14px var(--accent-glow) !important; }`,
+		`${sel} .style[aria-pressed="true"], ${sel} .gallery.selected, ${sel} .recipe.active { border-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent), 0 0 18px var(--accent-glow) !important; }`,
+		`${sel} .tb.active { box-shadow: inset 0 2px 0 var(--accent), 0 -8px 16px -10px var(--accent-glow) !important; }`,
+		`${sel} .seg [aria-pressed="true"], ${sel} .seg .active { box-shadow: 0 0 0 1px var(--accent), 0 0 10px var(--accent-glow); }`,
 	].join("\n");
 }
 
@@ -423,6 +436,7 @@ export function paletteCss(): string {
 		"/* Generated from src/palettes/palettes.ts by build.mjs: edit that file, not this one. */",
 		...PALETTES.filter((p) => p.id !== "omni").map(paletteRules),
 		cabinRules(),
+		litRules(),
 	].join("\n\n") + "\n";
 }
 
@@ -469,24 +483,24 @@ export function drawioCss(id: unknown, accent?: unknown): string {
 	];
 	if (a) lines.push(`  --focus-color: ${L.focus};`, `  --dark-focus-color: ${D.focus};`);
 	lines.push("}");
-	// what is chosen in draw.io's chrome takes the accent: the Format panel's tab and the page's tab
-	// (with Omni and no accent chosen, the accent is the ink, and draw.io keeps its own look)
-	if (a || p.id !== DEFAULT_PALETTE)
+	// what is chosen in draw.io's chrome, lit in the accent (below), when the accent is a colour
+	if (lit(p.id, a))
 		lines.push(
-			".geFormatTitle.geActiveFormatTitle { box-shadow: inset 0 -2px 0 var(--drawai-accent) !important; }",
-			"div.geActivePage { box-shadow: inset 0 2px 0 var(--drawai-accent) !important; }",
-		);
-	if (p.id === "cabin") {
-		lines.push(
-			// (light-dark() takes colours, not gradients: the dark chrome comes with draw.io's dark mode, on <body>)
-			`:root { --drawai-chrome: ${CABIN_CHROME.light}; --drawai-glow: color-mix(in srgb, var(--drawai-accent) 38%, transparent); }`,
-			`body.geDarkMode { --drawai-chrome: ${CABIN_CHROME.dark}; }`,
+			`:root { --drawai-glow: color-mix(in srgb, var(--drawai-accent) 38%, transparent); }`,
 			// the ambient line along the toolbar's edge that faces the diagram (a layer of its own: draw.io
 			// sets the toolbar's shadow itself), wherever Settings puts the toolbar
 			".geEditor > .geToolbarContainer::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--drawai-accent); box-shadow: 0 0 10px 1px var(--drawai-glow); pointer-events: none; z-index: 1; }",
 			".drawai-tb-bottom.geEditor > .geToolbarContainer::after { top: 0; bottom: auto; }",
 			".drawai-tb-left.geEditor > .geToolbarContainer::after, .drawai-tb-right.geEditor > .geToolbarContainer::after { top: 0; bottom: 0; left: auto; right: 0; width: 1px; height: auto; }",
 			".drawai-tb-right.geEditor > .geToolbarContainer::after { left: 0; right: auto; }",
+			".geFormatTitle.geActiveFormatTitle { box-shadow: inset 0 -2px 0 var(--drawai-accent), 0 8px 16px -12px var(--drawai-glow) !important; }",
+			"div.geActivePage { box-shadow: inset 0 2px 0 var(--drawai-accent), 0 -8px 16px -12px var(--drawai-glow) !important; }",
+		);
+	if (p.id === "cabin") {
+		lines.push(
+			// (light-dark() takes colours, not gradients: the dark chrome comes with draw.io's dark mode, on <body>)
+			`:root { --drawai-chrome: ${CABIN_CHROME.light}; }`,
+			`body.geDarkMode { --drawai-chrome: ${CABIN_CHROME.dark}; }`,
 			// leather under the panels (the diagram's own area keeps its colour), and chrome on the primary buttons
 			`body.geEditor { background-image: ${GRAIN.light} !important; background-size: 180px !important; }`,
 			`.geDarkMode body.geEditor, body.geEditor.geDarkMode { background-image: ${GRAIN.dark} !important; }`,
@@ -497,6 +511,12 @@ export function drawioCss(id: unknown, accent?: unknown): string {
 		);
 	}
 	return lines.join("\n");
+}
+
+/** Whether a theme and accent light the accent (LIT): an accent chosen, or a theme whose own accent is a colour. */
+export function lit(id: unknown, accent?: unknown): boolean {
+	const p = palette(id);
+	return !!cleanHex(accent) || (p.id !== DEFAULT_PALETTE && p.id !== "contrast");
 }
 
 /** The colour a window shows before its page paints. */

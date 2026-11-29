@@ -6,7 +6,7 @@
   - **Omni**, the app's own look, as before.
   - **Cabin** (Pearl by day, Nappa by night): stitched leather, brushed-chrome edges on buttons and fields, and a thin line of ambient light along the toolbar and the top of each window.
   - **Nord**, **Solarized**, **Catppuccin** (Latte and Mocha), **Gruvbox**, **Dracula** (with Alucard), **Graphite** (plain greys with a blue accent) and **High contrast**. Each uses its published colours, darkened or lightened where needed so that text stays readable (WCAG AA).
-- **Accent colour.** Settings → Appearance → **Accent** sets the colour of primary buttons, the chosen tab and segment, and focus rings, on any theme: the theme's own, one of eight, or a colour you pick. Each theme adjusts it a little where needed, so that the text on it stays readable.
+- **Accent colour.** Settings → Appearance → **Accent** sets the colour of primary buttons, the chosen tab, card and segment, and focus rings, on any theme: the theme's own, one of eight, or a colour you pick. Each theme adjusts it a little where needed, so that the text on it stays readable. Every theme lights the accent as Cabin does: a thin glowing line along the toolbar and the top of each window, and a glow on what is chosen and on what has focus (Omni and High contrast once an accent is chosen, since their own accent is black or white).
 - A change of theme or accent reaches open windows at once, without reloading them. Presentation mode follows the theme too.
 
 ## [0.4.5]

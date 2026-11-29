@@ -80,12 +80,22 @@ export async function runThemes(w: DiagramWindow, server: StaticServer, config: 
 	look({ theme: "light", palette: "omni", accent: null });
 	await check("omni", null, "omni light");
 	const svgBefore = await svgOf("omni.drawio.svg");
+	/** The lit accent: the line along the editor's toolbar and along the top of the chat ("none" when not lit). */
+	const litLine = async () => ({
+		editor: await ed.executeJavaScript(`(() => { const s = getComputedStyle(document.querySelector(".geEditor > .geToolbarContainer"), "::after"); return s.content === "none" ? "none" : s.backgroundColor; })()`),
+		chat: await chat.executeJavaScript(`(() => { const s = getComputedStyle(document.body, "::before"); return s.content === "none" ? "none" : s.backgroundImage.includes("gradient") ? "lit" : s.backgroundImage; })()`),
+	});
+	const plain = await litLine();
+	expect(plain.editor === "none" && plain.chat === "none", `Omni with no accent is lit: ${JSON.stringify(plain)}`);
 
 	// ----- a theme, then an accent on it, then dark: live, in every page -----
 	look({ palette: "nord" });
 	await check("nord", null, "nord light");
 	look({ accent: "#d63c8c" });
 	await check("nord", "#d63c8c", "nord light, pink accent");
+	const litPink = await litLine();
+	log("litAccent", { omniPlain: plain, nordPink: litPink });
+	expect(litPink.editor === rgb(tokens(palette("nord"), "light", "#d63c8c").accent) && litPink.chat === "lit", `the accent is not lit: ${JSON.stringify(litPink)}`);
 	look({ theme: "dark" });
 	await until("dark", () => nativeTheme.shouldUseDarkColors);
 	await check("nord", "#d63c8c", "nord dark, pink accent");

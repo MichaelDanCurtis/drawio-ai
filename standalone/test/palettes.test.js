@@ -86,8 +86,9 @@ test("ui/palettes.css: each theme in light, and in dark twice (System when the M
 		const rule = css.slice(css.indexOf(`${sel} {`), css.indexOf("}", css.indexOf(`${sel} {`)));
 		for (const k of P.TOKEN_NAMES) assert.ok(rule.includes(`--${k}: `), `${p.id} --${k}`);
 	}
-	// Cabin's details are only Cabin's
-	for (const line of css.split("\n").filter((l) => /cabin-|body::before|\.btn-primary/.test(l))) assert.ok(/data-palette="cabin"|^\s+--cabin-/.test(line), line);
+	// Cabin's materials are only Cabin's; the lit accent is every theme's whose accent is a colour
+	for (const line of css.split("\n").filter((l) => /cabin-|\.btn-primary/.test(l))) assert.ok(/data-palette="cabin"|^\s+--cabin-/.test(line), line);
+	for (const line of css.split("\n").filter((l) => /body::before|accent-glow\)/.test(l))) assert.ok(line.startsWith(P.LIT), line);
 });
 
 test("only a known theme and a plain colour get through: settings, the page's <html>, the editor's CSS", () => {
@@ -152,7 +153,7 @@ test("Cabin's chrome: its dark text reads on every stop of both gradients; the a
 	assert.ok(!/light-dark\([^)]*gradient/.test(P.drawioCss("cabin")), "light-dark() takes colours only");
 	assert.ok(P.paletteCss().includes(':root[data-palette="cabin"]:not([data-accent]) .btn-primary'));
 	// and none of it reaches Excalidraw's own controls
-	for (const line of P.paletteCss().split("\n").filter((l) => /textarea|select|dialog|focus-visible/.test(l))) assert.ok(line.includes(".excalidraw *"), line);
+	for (const line of P.paletteCss().split("\n").filter((l) => /textarea|\bselect\b|dialog|focus-visible/.test(l))) assert.ok(line.includes(".excalidraw *"), line);
 });
 
 test("what is chosen takes the accent: tabs, cards and switches in the pages, the Format panel's and the page's tab in draw.io", () => {
@@ -162,7 +163,11 @@ test("what is chosen takes the accent: tabs, cards and switches in the pages, th
 	assert.match(css("settings.html"), /\.style\[aria-pressed="true"\] \{ border-color: var\(--accent\)/);
 	assert.match(css("workshop.html"), /\.switch:checked \{ background: var\(--accent\)/);
 	assert.match(css("mapper.html"), /\.recipe\.active \{ border-color: var\(--accent\)/);
-	assert.ok(P.drawioCss("omni", "#d63c8c").includes("geActiveFormatTitle"));
+	// lit like Cabin: every theme with an accent chosen, and every theme whose own accent is a colour
+	for (const id of P.PALETTE_IDS) {
+		assert.ok(P.drawioCss(id, "#d63c8c").includes("geToolbarContainer::after"), `${id} with an accent`);
+		assert.equal(P.drawioCss(id).includes("geToolbarContainer::after"), !["omni", "contrast"].includes(id), `${id} with its own`);
+	}
 	assert.ok(P.drawioCss("nord").includes("geActiveFormatTitle"));
 	assert.ok(!P.drawioCss("omni").includes("geActiveFormatTitle"), "Omni with no accent keeps draw.io's own look");
 });
