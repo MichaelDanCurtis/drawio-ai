@@ -18,6 +18,8 @@ const PAIRS = [
 	["focus", "bg", 3], ["focus", "surface", 3], ["link", "surface", 4.5], ["link", "bg", 4.5],
 	["ok", "surface", 4.5], ["warn", "surface", 4.5], ["danger", "surface", 4.5], ["signal", "surface", 3],
 	["ok", "ok-soft", 4.5], ["warn", "warn-soft", 4.5], ["danger", "danger-soft", 4.5],
+	// the count on the chat's Map tab: text on the signal colour
+	["signal-ink", "signal", 4.5],
 ];
 const failures = (t) => PAIRS.filter(([a, b, min]) => P.contrast(t[a], t[b]) < min).map(([a, b, min]) => `${a} on ${b}: ${P.contrast(t[a], t[b]).toFixed(2)} < ${min}`);
 
@@ -57,6 +59,9 @@ function tokensCss(selector) {
 test("Omni is ui/tokens.css: the theme's colours are the ones the app had", () => {
 	const omni = P.palette("omni");
 	const light = tokensCss(":root"), dark = tokensCss(':root[data-theme="dark"]');
+	// (Omni's text on the signal colour stays white, as the chat drew it before themes)
+	assert.equal(P.tokens(omni, "light")["signal-ink"], "#ffffff");
+	assert.equal(P.tokens(omni, "dark")["signal-ink"], "#ffffff");
 	const SAME = ["bg", "surface", "surface-2", "surface-3", "ink", "ink-2", "muted", "faint", "border", "border-strong", "control-line", "accent", "accent-hover", "accent-ink", "accent-soft", "focus", "link", "signal", "ok", "warn", "danger", "dot"];
 	for (const k of SAME) {
 		assert.equal(P.tokens(omni, "light")[k], light[k], `light ${k}`);

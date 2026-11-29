@@ -316,7 +316,8 @@ export function tokens(p: Palette, mode: Mode, accent?: string | null): Record<s
 		border: s.border, "border-strong": s.borderStrong, "control-line": s.controlLine,
 		accent: s.accent, "accent-hover": s.accentHover, "accent-ink": s.accentInk, "accent-soft": s.accentSoft ?? mix(s.accent, s.surface, 0.84),
 		focus: s.focus, link: s.link,
-		signal: s.signal, "signal-soft": soft(s.signal, s.surface),
+		// (text on the signal colour: white, as in Omni, unless it does not read on a theme's lighter red)
+		signal: s.signal, "signal-ink": contrast("#ffffff", s.signal) >= 4.5 ? "#ffffff" : "#000000", "signal-soft": soft(s.signal, s.surface),
 		"chart-1": s.ink2, "chart-2": s.faint, "chart-3": s.borderStrong, "chart-grid": s.border,
 		dot: s.dot,
 		ok: s.ok, "ok-soft": soft(s.ok, s.surface),
