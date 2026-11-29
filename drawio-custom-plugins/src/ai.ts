@@ -2984,11 +2984,21 @@ Draw.loadPlugin((ui: any) => {
 	}
 
 	let savingMarks = false;
+	/** The page the marks were drawn on: they are kept as notes there, not on a page shown since. */
+	let markupPage: any;
 
 	/** The marks as notes, kept in the diagram: each mark's words (or the instructions), on what it marks. */
 	function saveMarkupAsNotes() {
 		// (once at a time: a second click while the first waits behind an AI batch would keep every mark twice)
 		if (!markup || markup.marks.length === 0 || savingMarks) return;
+		if (markupPage && ui.currentPage !== markupPage) {
+			try {
+				ui.showError("Notes", `These marks were drawn on the page "${pageName(markupPage)}". Show that page again to keep them as notes.`, "OK");
+			} catch {
+				// (no dialog to say it in)
+			}
+			return;
+		}
 		savingMarks = true;
 		const asked = markup.instructions.value.trim();
 		const label = (id?: string) => (id ? plainLabel(model.getCell(id)) || id : "");
@@ -3129,6 +3139,7 @@ Draw.loadPlugin((ui: any) => {
 
 		document.body.append(overlay, bar);
 		markup = { marks: [], tool: "arrow", overlay, bar, instructions };
+		markupPage = ui.currentPage;
 		renderMarkupBar();
 		sendEvent({ event: "aiMarkup", active: true });
 
