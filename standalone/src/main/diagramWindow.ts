@@ -1,4 +1,5 @@
 import { DrawioStorage } from "./drawioStorage";
+import type { AppMenuNode } from "./appMenu";
 import { editorBackground, lookQuery } from "./look";
 import { cleanShapeSets, type ShapeSetGroup } from "./shapeSets";
 import { app, BaseWindow, dialog, ipcMain, nativeTheme, shell, WebContentsView } from "electron";
@@ -115,6 +116,8 @@ export class DiagramWindow implements DocumentWindow {
 	public static onClosed: (() => void) | undefined;
 	/** Called when a window's draw.io menus change (main.ts rebuilds the menu bar). */
 	public static onMenus: ((w: DiagramWindow) => void) | undefined;
+	/** The menu bar's menus as they are now, and a pick from them: the logo's menu in the editor (see appMenu.ts). */
+	public static appMenu: { snapshot(): AppMenuNode[]; run(path: unknown, label: unknown): void } = { snapshot: () => [], run: () => undefined };
 
 	/** Runs a draw.io menu item from the system menu bar. */
 	private menuSeq = 0;
@@ -669,6 +672,10 @@ export class DiagramWindow implements DocumentWindow {
 				this.drawioMenusJson = json;
 				this.drawioMenus = m.menus;
 				DiagramWindow.onMenus?.(this);
+			} else if (m?.event === "desktopAppMenu") {
+				this.sendToEditor({ action: "desktopAppMenuData", reqId: m.reqId, menus: DiagramWindow.appMenu.snapshot() });
+			} else if (m?.event === "desktopAppMenuPick") {
+				DiagramWindow.appMenu.run(m.path, m.label);
 			} else if (m?.event === "desktopCommand") {
 				this.runDesktopCommand(String(m.command));
 			} else if (m?.event === "openLink" && typeof m.url === "string" && /^https?:/.test(m.url)) {

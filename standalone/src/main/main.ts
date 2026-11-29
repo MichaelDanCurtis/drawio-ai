@@ -1,4 +1,5 @@
-import { app, dialog, Menu, MenuItemConstructorOptions, nativeTheme, session, shell, webContents, type WebContents } from "electron";
+import { app, BaseWindow, dialog, Menu, MenuItemConstructorOptions, nativeTheme, session, shell, webContents, type WebContents } from "electron";
+import { invokeMenuItem, snapshotMenu, type MenuItemLike } from "./appMenu";
 import { currentLook, installLook } from "./look";
 import * as fs from "fs";
 import * as path from "path";
@@ -506,6 +507,16 @@ app.whenReady().then(async () => {
 	ExcalidrawWindow.onStayed = () => (DiagramWindow.quitting = false);
 	ExcalidrawWindow.onFront = () => scheduleMenu();
 	ExcalidrawWindow.onClosed = () => scheduleMenu();
+	// the logo's menu in a document's window: the menu bar's own menus (see appMenu.ts)
+	const appMenuHooks = {
+		snapshot: () => snapshotMenu((Menu.getApplicationMenu()?.items ?? []) as unknown as MenuItemLike[]),
+		run: (p: unknown, label: unknown) => {
+			// (after the page's own click is done: a menu item may open a dialog or move the focus)
+			setImmediate(() => invokeMenuItem((Menu.getApplicationMenu()?.items ?? []) as unknown as MenuItemLike[], p, label, BaseWindow.getFocusedWindow() ?? undefined, webContents.getFocusedWebContents() ?? undefined));
+		},
+	};
+	DiagramWindow.appMenu = appMenuHooks;
+	ExcalidrawWindow.appMenu = appMenuHooks;
 	DiagramWindow.appCommands = { newDiagram: () => void openFile(), newDrawing: () => void newDrawing(), open: () => void openDialog(), settings: (section) => openSettings(section), workshop: (mode) => WorkshopWindow.open(server, mode ?? "gallery") };
 	SettingsWindow.openWorkshop = () => WorkshopWindow.open(server, "gallery");
 	WorkshopWindow.openSettings = (section) => openSettings(section);

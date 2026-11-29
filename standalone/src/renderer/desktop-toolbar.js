@@ -30,6 +30,25 @@
 		window.VsCodeApi.postMessage(JSON.stringify({ event: "desktopCommand", command: command }));
 	}
 
+	// The logo's menu (ui/appmenu.js): the app's menus as they are now, asked for each time it opens.
+	var appMenuReq = 0, appMenuWaits = {};
+	function openAppMenu(anchor) {
+		window.OmniAppMenu.open({
+			anchor: anchor,
+			load: function () {
+				return new Promise(function (resolve, reject) {
+					var id = ++appMenuReq;
+					appMenuWaits[id] = resolve;
+					setTimeout(function () { if (appMenuWaits[id]) { delete appMenuWaits[id]; reject(new Error("no menus")); } }, 4000);
+					window.VsCodeApi.postMessage(JSON.stringify({ event: "desktopAppMenu", reqId: id }));
+				});
+			},
+			pick: function (node) {
+				window.VsCodeApi.postMessage(JSON.stringify({ event: "desktopAppMenuPick", path: node.path, label: node.label }));
+			},
+		});
+	}
+
 	// draw.io's own images, kept before anything replaces them (classic style puts them back).
 	var ICON_MAP = {
 		dockRightImage: "panels", zoomInImage: "zoomIn", zoomOutImage: "zoomOut", undoImage: "undo", redoImage: "redo",
@@ -229,13 +248,21 @@
 			EXTRA.chatArrow = chat;
 		}
 
-		// The mark at the start of the toolbar (draw.io's menus are in the system menu bar): it opens Settings.
+		// The mark at the start of the toolbar. In the desktop app it opens the menu bar's menus under
+		// it (ui/appmenu.js: draw.io's menus are in the system menu bar, and this is the way to them
+		// from the window); where there is no such menu (another host) it opens Settings.
+		var appMenu = !!window.OmniAppMenu;
 		var bar = has("toolbar") && ui.toolbar && ui.toolbar.container;
 		if (bar) {
 			var mark = document.createElement("a");
 			mark.className = "geButton drawai-mark";
-			mark.setAttribute("title", NAME + " · Settings" + keyHint(ctrl + "+,"));
-			mark.setAttribute("aria-label", NAME + " settings");
+			mark.setAttribute("title", appMenu ? NAME + " · Menus" : NAME + " · Settings" + keyHint(ctrl + "+,"));
+			mark.setAttribute("aria-label", appMenu ? NAME + " menus" : NAME + " settings");
+			if (appMenu) {
+				mark.setAttribute("aria-haspopup", "menu");
+				mark.setAttribute("role", "button");
+				mark.tabIndex = 0;
+			}
 			var dotsEl = document.createElement("span");
 			dotsEl.className = "drawai-brandmark";
 			mark.appendChild(dotsEl);
@@ -255,7 +282,10 @@
 			} else {
 				dotsEl.innerHTML = [1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 2, 0, 0, 0].map(function (v) { return "<i" + (v === 1 ? " data-on" : v === 2 ? " data-signal" : "") + "></i>"; }).join("");
 			}
-			mxEvent.addListener(mark, "click", function (evt) { send("settings"); mxEvent.consume(evt); });
+			mxEvent.addListener(mark, "click", function (evt) { if (appMenu) openAppMenu(mark); else send("settings"); mxEvent.consume(evt); });
+			mxEvent.addListener(mark, "keydown", function (evt) {
+				if (appMenu && (evt.key === "Enter" || evt.key === " " || evt.key === "ArrowDown")) { openAppMenu(mark); mxEvent.consume(evt); }
+			});
 			bar.insertBefore(mark, bar.firstChild);
 		}
 
@@ -601,10 +631,15 @@
 			if (window.omnidrawFromHost && !window.omnidrawFromHost(evt)) return;
 			var data = evt.data;
 			if (typeof data === "string") {
-				if (data.indexOf('"desktopPrefs"') < 0 && data.indexOf('"desktopShapes"') < 0 && data.indexOf('"desktopInsertShape"') < 0 && data.indexOf('"desktopGalleryResults"') < 0 && data.indexOf('"desktopSetShapeSet"') < 0 && data.indexOf('"desktopStorage"') < 0 && data.indexOf('"desktopReportShapeSets"') < 0 && data.indexOf('"desktopReportState"') < 0) return;
+				if (data.indexOf('"desktopPrefs"') < 0 && data.indexOf('"desktopShapes"') < 0 && data.indexOf('"desktopInsertShape"') < 0 && data.indexOf('"desktopGalleryResults"') < 0 && data.indexOf('"desktopSetShapeSet"') < 0 && data.indexOf('"desktopStorage"') < 0 && data.indexOf('"desktopReportShapeSets"') < 0 && data.indexOf('"desktopReportState"') < 0 && data.indexOf('"desktopAppMenuData"') < 0) return;
 				try { data = JSON.parse(data); } catch (e) { return; }
 			}
 			if (!data) return;
+			if (data.action === "desktopAppMenuData") {
+				var waiting = appMenuWaits[data.reqId];
+				if (waiting) { delete appMenuWaits[data.reqId]; waiting(Array.isArray(data.menus) ? data.menus : []); }
+				return;
+			}
 			if (data.action === "desktopPrefs") {
 				if (data.iconStyle && data.iconStyle !== style) setStyle(data.iconStyle, ui);
 				if (data.toolbar && data.toolbar !== side && has("toolbar")) setSide(data.toolbar, ui);

@@ -52,7 +52,9 @@ type HostMessage =
 	| { type: "cancelTool"; id: number }
 	| { type: "resolveReview"; decision: "accept" | "reject" }
 	/** An agent is at work on the drawing (`text`: who), or has finished. */
-	| { type: "aiStatus"; working: boolean; text?: string };
+	| { type: "aiStatus"; working: boolean; text?: string }
+	/** The menu bar's menus, for the logo's menu (src/main/appMenu.ts). */
+	| { type: "appMenu"; reqId: number; menus: unknown };
 
 /** What is pending of an agent's changes: how many, and which elements (for the outlines on the canvas). */
 interface Review {
@@ -73,6 +75,8 @@ declare global {
 		DrawAIIcons?: { apply(style: string, root?: ParentNode): void };
 		/** For the app (menu commands that are Excalidraw's own keys) and for its end-to-end checks. */
 		omnidrawExcalidraw?: unknown;
+		/** The logo's menu: the menu bar's menus under it (ui/appmenu.js). */
+		OmniAppMenu?: { open(o: { anchor: Element; load(): Promise<unknown>; pick(node: { path: number[]; label: string }): void }): void };
 	}
 }
 
@@ -80,6 +84,24 @@ const host = window.omnidrawHost;
 const mac = /mac/i.test(navigator.platform);
 const key = (k: string) => (mac ? `⌘${k}` : `Ctrl+${k}`);
 const command = (name: string) => host.post({ type: "command", command: name });
+
+/** The logo's menu: the menu bar's menus as they are now, asked for each time it opens, under the logo. */
+let appMenuReq = 0;
+const appMenuWaits = new Map<number, (menus: unknown) => void>();
+function openAppMenu(anchor: Element): void {
+	if (!window.OmniAppMenu) return command("settings");
+	window.OmniAppMenu.open({
+		anchor,
+		load: () =>
+			new Promise((resolve, reject) => {
+				const id = ++appMenuReq;
+				appMenuWaits.set(id, resolve);
+				setTimeout(() => appMenuWaits.delete(id) && reject(new Error("no menus")), 4000);
+				host.post({ type: "appMenu", reqId: id });
+			}),
+		pick: (node) => host.post({ type: "appMenuPick", path: node.path, label: node.label }),
+	});
+}
 
 /**
  * What the drawing held when it was last saved, as one string: a change of any element changes
@@ -243,9 +265,12 @@ function Bar({ name, dirty, saved, look, review, working, onResolve }: { name: s
 			<link rel="stylesheet" href="/excalidraw/bar.css" onLoad={() => setStyled((n) => n + 1)} />
 			{/* (nothing shows until both sheets are in: unstyled buttons would flash) */}
 			<header className={`bar${look.chatSide === "left" ? " side-left" : ""}${review || working ? " busy" : ""}`} hidden={styled < 2}>
-				<span className="brandmark" aria-hidden="true">
-					{[1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 2, 0, 0, 0].map((lit, i) => (lit === 2 ? <i key={i} data-signal="" /> : lit ? <i key={i} data-on="" /> : <i key={i} />))}
-				</span>
+				{/* the logo: the menu bar's menus under it */}
+				<button type="button" className="mark" id="mark" title="OmniDraw · Menus" aria-label="OmniDraw menus" aria-haspopup="menu" onClick={(e) => openAppMenu(e.currentTarget)}>
+					<span className="brandmark" aria-hidden="true">
+						{[1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 2, 0, 0, 0].map((lit, i) => (lit === 2 ? <i key={i} data-signal="" /> : lit ? <i key={i} data-on="" /> : <i key={i} />))}
+					</span>
+				</button>
 				<span className="name" id="name" title={name}>
 					{name}
 				</span>
@@ -346,6 +371,10 @@ function App({ doc, initial }: { doc: HostDocument; initial: ExcalidrawInitialDa
 				if (editor) report(stampOf(editor.getSceneElementsIncludingDeleted(), editor.getAppState()), true);
 				// (the app waits for this before it takes the drawing for saved: a change made while the file was written is not)
 				host.post({ type: "savedState", id: m.id, dirty: wasDirty.current });
+			} else if (m.type === "appMenu") {
+				const done = appMenuWaits.get(m.reqId);
+				appMenuWaits.delete(m.reqId);
+				done?.(Array.isArray(m.menus) ? m.menus : []);
 			} else if (m.type === "look") {
 				setName(m.name);
 				setSaved(m.saved);
