@@ -136,6 +136,9 @@ function progressLabel(tool: string): string {
 		case "drawio_render_image": return "Checking the rendered result…";
 		case "drawio_lint": return "Checking the diagram for problems…";
 		case "drawio_get_template": return "Reading the design template…";
+		case "drawio_get_notes": return "Reading the notes left on the diagram…";
+		case "drawio_add_note": return "Leaving a note on the diagram…";
+		case "drawio_resolve_note": return "Resolving a note…";
 		case "drawio_code_links": return "Checking code links…";
 		case "drawio_export": return "Exporting the diagram…";
 		case "drawio_import": return "Converting the file to draw.io…";

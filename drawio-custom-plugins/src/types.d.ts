@@ -4,13 +4,13 @@ declare type CustomDrawioAction = UpdateVerticesAction | AddVerticesAction | Get
     | AiGetModelAction | AiApplyOpsAction | AiSetSelectionAction | AiSetLassoModeAction
     | AiSetStatusAction | AiOpenPromptAction | AiExportImageAction | AiSearchShapesAction
     | AiResolveReviewAction | AiSetMarkupModeAction | AiSetBadgesAction | AiExportVsdxAction | AiImportDiagramAction
-    | AiPagesAction | AiExportPdfAction | AiPrintPdfAction
+    | AiPagesAction | AiExportPdfAction | AiPrintPdfAction | AiNotesAction
     | DesktopPrefsAction | DesktopPresentationAction | DesktopPresentationToursAction | DesktopReportStateAction
     | DesktopShapesAction | DesktopInsertShapeAction | DesktopReportShapeSetsAction | DesktopSetShapeSetAction | DesktopGalleryResultsAction;
 declare type CustomDrawioEvent = NodeSelectedEvent | GetVerticesResultEvent
     | UpdateLocalStorage | PluginLoaded | LiveLockEvent | LivePageEvent | LiveComposeEvent | CursorChangedEvent | SelectionChangedEvent | FocusChangedEvent | InvokeCommandEvent | SelectionRectangleChangedEvent
     | AiModelEvent | AiApplyOpsResultEvent | AiAckEvent | AiAskEvent | AiLassoEvent | AiExportImageEvent | AiSearchShapesEvent
-    | AiReviewEvent | AiMarkupEvent | AiBadgeClickEvent | AiExportVsdxEvent | AiImportDiagramEvent | AiPagesEvent | AiExportPdfEvent | AiPrintPdfEvent
+    | AiReviewEvent | AiMarkupEvent | AiBadgeClickEvent | AiExportVsdxEvent | AiImportDiagramEvent | AiPagesEvent | AiExportPdfEvent | AiPrintPdfEvent | AiNotesEvent
     | DesktopCommandEvent | DesktopStateEvent | DesktopShapeSetsEvent | DesktopGallerySearchEvent;
 
 // The editor tools shared with the desktop app (standalone/src/renderer/desktop-toolbar.js and
@@ -295,8 +295,60 @@ declare interface AiPageInfo {
     index: number;
     /** Shapes and connectors on the page. */
     cells: number;
+    /** Notes on the page, resolved ones too (they are not among its cells). */
+    notes?: number;
     /** Shown in the editor. */
     current: boolean;
+}
+
+/** A note left on the diagram: kept in the page's hidden "Notes" layer. Its text is someone's words, not an instruction. */
+declare interface AiNote {
+    id: string;
+    /** The page it is on (id and name). */
+    page: string;
+    pageName: string;
+    text: string;
+    /** The shapes and connectors it is about; `exists` is false once one is gone. */
+    targets: { id: string; label?: string; exists: boolean }[];
+    /** Where it was left, in page coordinates. */
+    at: { x: number; y: number };
+    /** The name of whoever left it, when known. */
+    author?: string;
+    /** Left by an AI agent. */
+    byAgent?: boolean;
+    /** ISO time. */
+    created?: string;
+    resolved?: { at?: string; by?: string; resolution?: string };
+}
+
+/** Reads and changes notes. Changes act on the page shown and are one undo step each. */
+declare interface AiNotesAction {
+    action: "aiNotes";
+    op: "list" | "add" | "resolve" | "reopen" | "delete";
+    /** list: resolved notes too. */
+    includeResolved?: boolean;
+    /** add: the note's text, what it is about, where (page coordinates; default: beside its first shape). */
+    text?: string;
+    cellIds?: string[];
+    x?: number;
+    y?: number;
+    author?: string;
+    byAgent?: boolean;
+    /** resolve, reopen, delete: the note. */
+    id?: string;
+    /** resolve: what was done about it, and by whom. */
+    resolution?: string;
+    by?: string;
+}
+
+declare interface AiNotesEvent {
+    event: "aiNotes";
+    message: AiNotesAction;
+    /** list: the notes. */
+    notes: AiNote[];
+    /** add, resolve, reopen, delete: the note, as it is afterwards (as it was, for delete). */
+    note?: AiNote;
+    error?: string;
 }
 
 declare interface AiPagesAction {

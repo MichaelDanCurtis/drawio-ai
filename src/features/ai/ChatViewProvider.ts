@@ -438,6 +438,9 @@ function toolLabel(name: string): string {
 		case "drawio_style_reference": return "Looking up styles…";
 		case "drawio_lint": return "Checking the diagram…";
 		case "drawio_get_template": return "Reading the design template…";
+		case "drawio_get_notes": return "Reading the notes…";
+		case "drawio_add_note": return "Leaving a note…";
+		case "drawio_resolve_note": return "Resolving a note…";
 		case "drawio_code_links": return "Checking code links…";
 		case "drawio_export": return "Exporting…";
 		case "drawio_import": return "Importing…";

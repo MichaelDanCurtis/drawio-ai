@@ -197,6 +197,8 @@ export abstract class ToolEndpoint {
 	public compactDescriptions = false;
 	/** What the user added in the chat while a request is under way, once: it goes at the end of the next answer to the chat's own call. */
 	public additions: (() => () => string | undefined) | undefined;
+	/** Who answers in the window's own chat ("Claude Code"): what a note it leaves or resolves is signed with. */
+	public caller: (() => string | undefined) | undefined;
 
 	/** What the document is called in a sentence: "diagram", "drawing". */
 	public abstract readonly noun: string;
@@ -205,7 +207,7 @@ export abstract class ToolEndpoint {
 	/** What an agent program reads from the endpoint about these tools (`compact`: with the full reference of what was shortened). */
 	protected abstract instructions(compact: boolean): string;
 	/** Runs one tool. */
-	protected abstract invoke(name: string, args: unknown, opts: { signal?: AbortSignal }): Promise<ToolResult>;
+	protected abstract invoke(name: string, args: unknown, opts: { signal?: AbortSignal; agent?: string }): Promise<ToolResult>;
 	/** This window's tools, whole, as a model used through its API is offered them. */
 	public abstract chatTools(): ChatTool[];
 	/** What a model used through its API is told it is here for (it has no endpoint to read instructions from, only these tools). */
@@ -227,7 +229,9 @@ export abstract class ToolEndpoint {
 	public async call(name: string, args: unknown, opts: { signal?: AbortSignal; chat?: boolean } = {}): Promise<ToolResult> {
 		// (asked for as the call begins: it is for the request under way now, whenever the tool is done)
 		const take = opts.chat ? this.additions?.() : undefined;
-		let result: ToolResult = await this.invoke(name, args, { ...(opts.signal ? { signal: opts.signal } : {}) });
+		// (only the window's own chat is known by name: another caller of the endpoint is not)
+		const agent = opts.chat ? this.caller?.() : undefined;
+		let result: ToolResult = await this.invoke(name, args, { ...(opts.signal ? { signal: opts.signal } : {}), ...(agent ? { agent } : {}) });
 		this.onToolResult?.(name, result);
 		// (`chat`: the call is the window's own chat's, an agent's over the endpoint or a model's the app
 		// runs. What the user typed while it works goes to it here. Never to another caller.)
@@ -299,8 +303,10 @@ export class WindowMcpServer extends ToolEndpoint {
 		return standaloneInstructions(this.fileName(), compact, this.mapperTools());
 	}
 
-	protected async invoke(name: string, args: unknown, opts: { signal?: AbortSignal }): Promise<ToolResult> {
-		return this.mapper && MAPPER_TOOL_NAMES.has(name) ? callMapperTool(this.mapper(), name, args, { signal: opts.signal }) : this.toolbox.invoke(name, args as any, { scoped: true, ...(opts.signal ? { signal: opts.signal } : {}) });
+	protected async invoke(name: string, args: unknown, opts: { signal?: AbortSignal; agent?: string }): Promise<ToolResult> {
+		return this.mapper && MAPPER_TOOL_NAMES.has(name)
+			? callMapperTool(this.mapper(), name, args, { signal: opts.signal })
+			: this.toolbox.invoke(name, args as any, { scoped: true, ...(opts.signal ? { signal: opts.signal } : {}), ...(opts.agent ? { agent: opts.agent } : {}) });
 	}
 
 	public chatTools(): ChatTool[] {

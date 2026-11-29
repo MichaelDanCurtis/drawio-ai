@@ -94,7 +94,9 @@ test("the Mapper's tool definitions are data only, and the manifest and the agen
 
 test("MCP lists the diagram tools and the Mapper's, each once, and says which only read", async () => {
 	const tools = allMcpTools();
-	assert.equal(tools.length, 18 + 13);
+	assert.equal(tools.length, 21 + 13);
+	// (reading notes only reads; leaving and resolving one changes the diagram, so it is asked about)
+	assert.deepEqual(tools.filter((t) => /note/.test(t.name)).map((t) => [t.name, t.readOnly]), [["drawio_get_notes", true], ["drawio_add_note", false], ["drawio_resolve_note", false]]);
 	assert.equal(new Set(tools.map((t) => t.name)).size, tools.length);
 	assert.equal(tools.filter((t) => MAPPER_TOOL_NAMES.has(t.name)).length, 13);
 	const readOnly = tools.filter((t) => MAPPER_TOOL_NAMES.has(t.name) && t.readOnly).map((t) => t.name);

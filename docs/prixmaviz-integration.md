@@ -230,7 +230,8 @@ resolved once addressed. That supports a loop that crosses time, people and agen
 
 **Design.**
 
-- **Storage:** the default is a sidecar file, `.drawio-ai/notes/<diagram path>.json`. It holds
+- **Chosen (2026-11-21): the layer.** Notes live in a hidden, locked "Notes" layer in the diagram (`drawio-custom-plugins/src/notes.ts`), so they travel with the file; the tools are `drawio_get_notes`, `drawio_add_note` and `drawio_resolve_note`. What was proposed:
+- **Storage:** the default proposed was a sidecar file, `.drawio-ai/notes/<diagram path>.json`. It holds
   `{id, pageId, cellIds[], point?, text, author, createdAt, resolvedAt?, resolution?}` and sits
   next to the design templates, so notes are shared through git and never touch the diagram
   file.

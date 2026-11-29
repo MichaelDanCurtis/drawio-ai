@@ -118,7 +118,9 @@ export class DiagramWorkspace implements DiagramWorkspaceApi {
 				continue;
 			}
 			for (const page of pagesOf(content)) {
+				// (notes are someone's words, not what the diagram shows: drawio_get_notes reads them)
 				const cells = parseCells(page.xml)
+					.filter((cell) => !cell.note)
 					.map((cell) => ({ cell, label: labelText(cell.value) }))
 					.filter((c) => c.label);
 				const hits = filter(cells.map((c) => c.label));

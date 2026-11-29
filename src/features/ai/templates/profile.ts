@@ -65,6 +65,8 @@ export interface ParsedCell {
 	parent?: string;
 	width?: number;
 	height?: number;
+	/** A note left on the diagram, or the layer that holds them: not part of the diagram's content. */
+	note?: boolean;
 }
 
 const IGNORED_COLORS = new Set(["", "none", "default", "inherit"]);
@@ -153,6 +155,7 @@ export function parseCells(modelXml: string): ParsedCell[] {
 			parent: a.parent,
 			width: g.width ? Number(g.width) : undefined,
 			height: g.height ? Number(g.height) : undefined,
+			...(wrapper && (wrapper.drawaiNote === "1" || wrapper.drawaiNotes === "1") ? { note: true } : {}),
 		});
 	}
 	return cells;

@@ -618,11 +618,18 @@ test("the window's tools as a model is offered them: whole, the ones that ask fi
 	for (const name of ["drawio_code_links", "drawio_import", "drawio_get_attachment", "drawio_create", "drawio_list_diagrams"]) assert.ok(!names.includes(name), name);
 	assert.ok(tools.every((t) => typeof t.description === "string" && t.inputSchema.type === "object" && !("file" in (t.inputSchema.properties ?? {}))));
 	assert.deepEqual(tools.filter((t) => t.picture).map((t) => t.name), ["drawio_render_image"]);
-	assert.deepEqual(tools.filter((t) => !t.readOnly).map((t) => t.name), ["drawio_apply_operations", "drawio_pages", "drawio_export", "mapper_run", "mapper_set_descriptions", "mapper_recent_changes", "mapper_refresh", "mapper_set_tour", "mapper_answer"]);
+	assert.deepEqual(tools.filter((t) => !t.readOnly).map((t) => t.name), ["drawio_apply_operations", "drawio_pages", "drawio_export", "drawio_add_note", "drawio_resolve_note", "mapper_run", "mapper_set_descriptions", "mapper_recent_changes", "mapper_refresh", "mapper_set_tour", "mapper_answer"]);
 	const changes = (name, args) => tools.find((t) => t.name === name).changes(args);
 	assert.deepEqual([changes("drawio_pages", { action: "list" }), changes("drawio_pages", { action: "select" }), changes("drawio_pages", { action: "add" }), changes("drawio_pages", {})], [false, false, true, true]);
 	// (what was changed since a map was made is read with git in the mapped folder, beyond the diagram: it asks whether or not it draws)
 	assert.deepEqual(tools.filter((t) => t.changes).map((t) => t.name), ["drawio_pages"]);
+	// (a note the window's chat leaves is signed with who answers there; another caller of the endpoint is not named)
+	server.caller = () => "Claude Code";
+	await server.call("drawio_add_note", { text: "a question" }, { chat: true });
+	await server.call("drawio_add_note", { text: "from outside" });
+	assert.deepEqual(calls.slice(-2).map((c) => c[3].agent), ["Claude Code", undefined]);
+	calls.length = 0;
+	results.length = 0;
 
 	// every one of them as Gemini is given it: each argument typed, no object that names nothing, nothing required that is not there
 	const wrong = (schemas) => {

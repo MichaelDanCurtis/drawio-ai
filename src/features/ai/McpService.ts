@@ -99,7 +99,7 @@ export class McpService {
 				serverVersion: String(this.context.extension.packageJSON.version ?? "0.0.0"),
 				tools: allMcpTools,
 				// (the toolbox hands the Mapper's tools to the Mapper)
-				callTool: (name, args, meta) => this.toolbox.invoke(name, args, { onTarget: (editor) => this.markBusy(editor, name, meta.client) }),
+				callTool: (name, args, meta) => this.toolbox.invoke(name, args, { onTarget: (editor) => this.markBusy(editor, name, meta.client), ...(meta.client ? { agent: meta.client } : {}) }),
 				instructions: async () => mcpInstructions(await this.templatePrompt().catch(() => undefined)),
 			},
 		});
