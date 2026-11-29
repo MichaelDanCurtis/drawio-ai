@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.4]
+
 - **Home.** Started with no file, the app opens on a home screen (also **Window → Home**):
   your diagrams and drawings as cards with pictures. It shows a library, which is one folder
   of plain files (`OmniDraw` in Documents, or one you choose) that stays usable in Finder, git
