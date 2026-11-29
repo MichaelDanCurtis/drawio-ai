@@ -469,6 +469,13 @@ export function drawioCss(id: unknown, accent?: unknown): string {
 	];
 	if (a) lines.push(`  --focus-color: ${L.focus};`, `  --dark-focus-color: ${D.focus};`);
 	lines.push("}");
+	// what is chosen in draw.io's chrome takes the accent: the Format panel's tab and the page's tab
+	// (with Omni and no accent chosen, the accent is the ink, and draw.io keeps its own look)
+	if (a || p.id !== DEFAULT_PALETTE)
+		lines.push(
+			".geFormatTitle.geActiveFormatTitle { box-shadow: inset 0 -2px 0 var(--drawai-accent) !important; }",
+			"div.geActivePage { box-shadow: inset 0 2px 0 var(--drawai-accent) !important; }",
+		);
 	if (p.id === "cabin") {
 		lines.push(
 			// (light-dark() takes colours, not gradients: the dark chrome comes with draw.io's dark mode, on <body>)

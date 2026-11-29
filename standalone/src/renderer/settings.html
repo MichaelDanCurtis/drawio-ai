@@ -50,7 +50,7 @@
 	.styles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 	.style { text-align: left; border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; border-radius: 12px; padding: 12px 14px; cursor: pointer; transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
 	.style:hover { border-color: var(--control-line); }
-	.style[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+	.style[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 	.style b { display: block; font-weight: 500; margin-bottom: 8px; }
 	.style .preview { display: flex; gap: 10px; color: var(--ink); flex-wrap: wrap; }
 	/* the colour themes: each card shows its light and dark version side by side */
@@ -382,8 +382,16 @@
 		box.appendChild(custom);
 	}
 	function renderAppearance(s) {
+		// the controls are made again with each change: the one that had the keyboard keeps it
+		const had = document.activeElement;
+		const palette = had && had.closest && had.closest("#palettes .theme") ? had.closest(".theme").dataset.palette : null;
+		const accent = had && had.closest && had.closest("#accents") ? (had.dataset.accent || (had.classList.contains("own") ? "own" : had.type === "color" ? "custom" : null)) : null;
 		renderPalettes(s);
 		renderAccents(s);
+		if (palette) document.querySelector(`#palettes .theme[data-palette="${CSS.escape(palette)}"]`)?.focus();
+		else if (accent === "own") document.querySelector("#accents .own")?.focus();
+		else if (accent === "custom") document.querySelector("#accents input[type=color]")?.focus();
+		else if (accent) document.querySelector(`#accents [data-accent="${CSS.escape(accent)}"]`)?.focus();
 		seg($("theme"), s.appearance.theme, (v) => set({ appearance: { ...state.settings.appearance, theme: v } }));
 		seg($("toolbarSide"), s.appearance.toolbar, (v) => set({ appearance: { ...state.settings.appearance, toolbar: v } }));
 		seg($("matrix"), s.appearance.matrix || "grey", (v) => set({ appearance: { ...state.settings.appearance, matrix: v } }));

@@ -154,3 +154,15 @@ test("Cabin's chrome: its dark text reads on every stop of both gradients; the a
 	// and none of it reaches Excalidraw's own controls
 	for (const line of P.paletteCss().split("\n").filter((l) => /textarea|select|dialog|focus-visible/.test(l))) assert.ok(line.includes(".excalidraw *"), line);
 });
+
+test("what is chosen takes the accent: tabs, cards and switches in the pages, the Format panel's and the page's tab in draw.io", () => {
+	const fs = require("fs");
+	const css = (name) => fs.readFileSync(path.join(__dirname, `../src/renderer/${name}`), "utf8");
+	assert.match(css("chat.html"), /\.tb\.active \{[^}]*inset 0 2px 0 var\(--accent\)/);
+	assert.match(css("settings.html"), /\.style\[aria-pressed="true"\] \{ border-color: var\(--accent\)/);
+	assert.match(css("workshop.html"), /\.switch:checked \{ background: var\(--accent\)/);
+	assert.match(css("mapper.html"), /\.recipe\.active \{ border-color: var\(--accent\)/);
+	assert.ok(P.drawioCss("omni", "#d63c8c").includes("geActiveFormatTitle"));
+	assert.ok(P.drawioCss("nord").includes("geActiveFormatTitle"));
+	assert.ok(!P.drawioCss("omni").includes("geActiveFormatTitle"), "Omni with no accent keeps draw.io's own look");
+});

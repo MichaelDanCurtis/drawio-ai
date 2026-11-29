@@ -124,6 +124,8 @@ export async function runThemes(w: DiagramWindow, server: StaticServer, config: 
 	});
 	try {
 		for (const b of bare) await until(`${b.name} to load`, () => !b.win.webContents.isLoading());
+		// a mark in each: gone if the page loads again
+		for (const b of bare) await b.win.webContents.executeJavaScript("window.__themesMark = 1");
 		const onTheme = async (id: PaletteId, accent: string | null) => {
 			const t = tokens(palette(id), mode(), accent);
 			const got: Record<string, string[]> = {};
@@ -139,12 +141,21 @@ export async function runThemes(w: DiagramWindow, server: StaticServer, config: 
 		look({ palette: "gruvbox", accent: "#0f8f86" });
 		const switched = await onTheme("gruvbox", "#0f8f86");
 		const reloadedOthers = [];
-		for (const b of bare) if ((await b.win.webContents.executeJavaScript("performance.getEntriesByType('navigation').length")) !== 1) reloadedOthers.push(b.name);
+		for (const b of bare) if ((await b.win.webContents.executeJavaScript("window.__themesMark")) !== 1) reloadedOthers.push(b.name);
 		log("otherPages", { opened, switched, reloadedOthers });
+		expect(reloadedOthers.length === 0, `a page loaded again to change its theme: ${reloadedOthers.join(", ")}`);
 		look({ palette: "cabin", accent: null });
 	} finally {
 		for (const b of bare) if (!b.win.isDestroyed()) b.win.destroy();
 	}
+
+	// a theme picked from the keyboard keeps the keyboard on its card once the controls are made again
+	await sp.executeJavaScript(`document.querySelector('#palettes .theme[data-palette="nord"]').focus(); document.querySelector('#palettes .theme[data-palette="nord"]').click()`);
+	await until("Settings to show Nord chosen", () => sp.executeJavaScript(`document.querySelector('#palettes .theme[aria-pressed=true]')?.dataset.palette === "nord"`));
+	const focused = await sp.executeJavaScript(`document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.palette : null`);
+	expect(focused === "nord", `the keyboard left the theme that was picked (now on ${focused})`);
+	look({ palette: "cabin", accent: null });
+	await until("Settings to show Cabin chosen", () => sp.executeJavaScript(`document.querySelector('#palettes .theme[aria-pressed=true]')?.dataset.palette === "cabin"`));
 
 	// Settings shows what is chosen
 	const pressed = await sp.executeJavaScript(`[document.querySelector("#palettes .theme[aria-pressed=true]")?.dataset.palette, document.querySelector("#accents [aria-pressed=true]")?.textContent]`);

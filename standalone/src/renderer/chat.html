@@ -39,7 +39,7 @@
 	.pick > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 	.pick::after { content: ""; flex: none; width: 10px; height: 10px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.5l3 3 3-3' fill='none' stroke='%238b8984' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat center; }
 	.pick:hover, .pick[aria-expanded="true"] { background: var(--surface-3); }
-	.pick:focus-visible { border-color: var(--ink); outline: none; }
+	.pick:focus-visible { border-color: var(--focus); outline: none; }
 	#providerBtn { flex: 0 1 auto; max-width: 46%; font-weight: 500; color: var(--ink); }
 	#modelBtn { flex: 1 1 auto; max-width: 50%; }
 	#status { margin: 0 4px; }
@@ -67,7 +67,7 @@
 	.tb { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 11px; margin-bottom: -1px; border: 1px solid var(--border); border-bottom-color: transparent; border-radius: 9px 9px 0 0; background: var(--surface-2); color: var(--ink-2); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 	.tb svg { width: 16px; height: 16px; flex: none; }
 	.tb:hover { background: var(--surface-3); color: var(--ink); border-color: var(--border-strong); border-bottom-color: transparent; }
-	.tb.active { background: var(--bg); border-color: var(--border-strong); border-bottom-color: var(--bg); color: var(--ink); box-shadow: inset 0 2px 0 var(--ink); }
+	.tb.active { background: var(--bg); border-color: var(--border-strong); border-bottom-color: var(--bg); color: var(--ink); box-shadow: inset 0 2px 0 var(--accent); }
 	.tb:disabled { opacity: 0.45; cursor: not-allowed; }
 	.tb .count { font-family: var(--font-mono); font-size: 10.5px; min-width: 18px; height: 16px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--signal); color: #fff; display: inline-grid; place-items: center; letter-spacing: 0; }
 	#selection { margin-left: auto; align-self: center; margin-bottom: 6px; }
