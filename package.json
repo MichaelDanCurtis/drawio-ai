@@ -1734,6 +1734,12 @@
 				"icon": "$(edit)"
 			},
 			{
+				"command": "drawio-ai.notes",
+				"title": "Show Notes",
+				"category": "Draw.AI",
+				"icon": "$(note)"
+			},
+			{
 				"command": "drawio-ai.reviewDiagram",
 				"title": "Review Diagram (Lint)",
 				"category": "Draw.AI",
