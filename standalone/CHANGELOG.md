@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.5]
+
 - **Notes in the editor.** Open notes show as numbered pins on the canvas, beside the shape each is about; a pin opens the note (who left it, when, what it is about) with **Resolve** and **Delete**. **Notes…** (right-click, or **View → Notes**, ⌥⌘J) lists the diagram's notes on every page, with **Show**, **Resolve**, **Reopen** and **Delete**, the resolved ones on asking, and **Ask AI to apply**, which has the AI work through the open notes. **Add note…** on the right-click menu leaves one on what is selected, or at the spot. In markup, **Save as notes** keeps the marks as notes instead of sending them.
   - A note left by hand is signed with the name in Settings → Sharing, or with none.
 - **Notes left on a diagram, for agents.** A diagram keeps notes for later in the file itself: a hidden, locked layer named "Notes" on each page that has any, with each note a sticky note where it was left (so that someone who shows the layer in plain draw.io reads it). Three new tools reach them, for the chat's agents (Claude Code, Codex and the others) and a model used with your API key: `drawio_get_notes` reads the open ones (or all) on every page with the shapes each is about; `drawio_add_note` leaves one beside a shape; `drawio_resolve_note` marks one done, saying what was done. Asked to apply the notes, an agent works through them and resolves each.
