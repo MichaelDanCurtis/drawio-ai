@@ -4,7 +4,7 @@
 // the colours each page really draws compared to the theme's; the diagram itself stays as it was
 // (its SVG export is the same under every theme and accent); and each theme is screenshot in
 // both its versions. No agent is started and nothing leaves the machine.
-import { nativeTheme, type WebContents } from "electron";
+import { BrowserWindow, nativeTheme, type WebContents } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import { palette, PALETTE_IDS, tokens, type Mode, type PaletteId } from "../palettes/palettes";
@@ -114,6 +114,38 @@ export async function runThemes(w: DiagramWindow, server: StaticServer, config: 
 	expect(reloaded.length === 0, `a page loaded again to change its theme: ${reloaded.join(", ")}`);
 	log("diagramUnchanged", { svgBytes: svgBefore.length, sameUnderNordPink: svgNord === svgBefore, sameUnderCabin: svgCabin === svgBefore, reloaded });
 
+	// ----- the app's other pages: each one served with the theme, and following a change live -----
+	// (loaded bare, in hidden windows: their scripts may miss the app around them, the theme does not)
+	const others = ["home", "mapper", "workshop", "live", "excalidraw"];
+	const bare = others.map((name) => {
+		const win = new BrowserWindow({ show: false, width: 900, height: 700, webPreferences: { contextIsolation: true, sandbox: true } });
+		void win.loadURL(`${server.base}/${name}.html`);
+		return { name, win };
+	});
+	try {
+		for (const b of bare) await until(`${b.name} to load`, () => !b.win.webContents.isLoading());
+		const onTheme = async (id: PaletteId, accent: string | null) => {
+			const t = tokens(palette(id), mode(), accent);
+			const got: Record<string, string[]> = {};
+			for (const b of bare) {
+				const wc = b.win.webContents;
+				await until(`${b.name} on ${id}`, async () => (await drawn(wc, "var(--bg)")) === rgb(t.bg) && (await drawn(wc, "var(--accent)")) === rgb(t.accent));
+				got[b.name] = [await drawn(wc, "var(--bg)"), await drawn(wc, "var(--ink)"), await drawn(wc, "var(--accent)")];
+				expect(got[b.name][1] === rgb(t.ink), `${b.name}: ink ${got[b.name][1]}`);
+			}
+			return got;
+		};
+		const opened = await onTheme("cabin", null);
+		look({ palette: "gruvbox", accent: "#0f8f86" });
+		const switched = await onTheme("gruvbox", "#0f8f86");
+		const reloadedOthers = [];
+		for (const b of bare) if ((await b.win.webContents.executeJavaScript("performance.getEntriesByType('navigation').length")) !== 1) reloadedOthers.push(b.name);
+		log("otherPages", { opened, switched, reloadedOthers });
+		look({ palette: "cabin", accent: null });
+	} finally {
+		for (const b of bare) if (!b.win.isDestroyed()) b.win.destroy();
+	}
+
 	// Settings shows what is chosen
 	const pressed = await sp.executeJavaScript(`[document.querySelector("#palettes .theme[aria-pressed=true]")?.dataset.palette, document.querySelector("#accents [aria-pressed=true]")?.textContent]`);
 	expect(pressed[0] === "cabin" && pressed[1] === "Theme's own", `Settings shows ${pressed}`);
@@ -132,6 +164,16 @@ export async function runThemes(w: DiagramWindow, server: StaticServer, config: 
 		for (const id of PALETTE_IDS) {
 			look({ palette: id, accent: null });
 			await check(id, null, `${id} ${m}`);
+			if (id === "cabin") {
+				// the chrome in draw.io's menus, dialogs and primary buttons, in this version (a gradient that is not
+				// drawn leaves them transparent)
+				const chrome = await ed.executeJavaScript(`(() => {
+					const probe = (cls, tag) => { const e = document.createElement(tag); e.className = cls; document.body.appendChild(e); const s = getComputedStyle(e).backgroundImage; e.remove(); return s.slice(0, 30); };
+					return { menu: probe("mxPopupMenu", "div"), dialog: probe("geDialog", "div"), button: probe("geBtn gePrimaryBtn", "button") };
+				})()`);
+				log(`cabinChrome ${m}`, chrome);
+				expect(Object.values(chrome).every((v) => /gradient/.test(String(v))), `Cabin's chrome is not drawn in draw.io (${m}): ${JSON.stringify(chrome)}`);
+			}
 			await pause(250);
 			await save(`${id}-${m}-editor.png`, ed);
 			await save(`${id}-${m}-chat.png`, chat);

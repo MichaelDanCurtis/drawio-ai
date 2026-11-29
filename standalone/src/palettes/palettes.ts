@@ -197,11 +197,11 @@ export const PALETTES: Palette[] = [
 		versions: { light: "Alucard", dark: "Dracula" },
 		light: {
 			bg: "#f5f0d8", surface: "#fffbeb", surface2: "#faf5e1", surface3: "#ece6cd",
-			ink: "#1f1f1f", ink2: "#3a3a3a", muted: "#575191", faint: "#7f79a8",
-			border: "#e5dfc6", borderStrong: "#cfcfde", controlLine: "#7f79a8",
+			ink: "#1f1f1f", ink2: "#3a3a3a", muted: "#6c664b", faint: "#857f63",
+			border: "#e5dfc6", borderStrong: "#cfcfde", controlLine: "#857f63",
 			accent: "#644ac9", accentHover: "#533bb0", accentInk: "#ffffff",
 			focus: "#644ac9", link: "#036a96", signal: "#cb3a2a",
-			ok: "#14710a", warn: "#7a6513", danger: "#b8331f", dot: "#9a95bd",
+			ok: "#14710a", warn: "#7a6513", danger: "#b8331f", dot: "#a6a08a",
 		},
 		dark: {
 			bg: "#21222c", surface: "#282a36", surface2: "#2e303e", surface3: "#343746",
@@ -379,9 +379,11 @@ function paletteRules(p: Palette): string {
 const grain = (rgb: string, alpha: number) =>
 	`url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 ${rgb} 0 0 0 0 ${rgb} 0 0 0 0 ${rgb} 0 0 0 ${alpha} 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E")`;
 export const GRAIN = { light: grain("0", 0.16), dark: grain("1", 0.13) };
+/** Brushed chrome for Cabin's buttons and rims; CABIN_CHROME_INK reads on every stop of it (the test checks). */
+export const CABIN_CHROME_INK = "#141414";
 export const CABIN_CHROME = {
 	light: "linear-gradient(135deg, #f8f8f8 0%, #a7abb1 38%, #ffffff 52%, #8d9299 78%, #d9dce0 100%)",
-	dark: "linear-gradient(135deg, #e9ecef 0%, #6b7077 36%, #f6f7f8 52%, #4f545a 78%, #b9bec4 100%)",
+	dark: "linear-gradient(135deg, #e9ecef 0%, #9aa0a7 36%, #f6f7f8 52%, #8b9198 78%, #b9bec4 100%)",
 };
 function cabinRules(): string {
 	const sel = ':root[data-palette="cabin"]';
@@ -393,15 +395,16 @@ function cabinRules(): string {
 		// the grain, in the page's own background (cards and panels on it stay smooth)
 		`${sel} body { background-image: var(--cabin-grain); background-size: 180px; }`,
 		// chrome edges on cards and dialogs (a gradient behind a transparent border keeps the corners round)
-		`${sel} .card, ${sel} .modal, ${sel} dialog { border-color: transparent !important; background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--cabin-chrome) border-box !important; }`,
+		`${sel} .card:not(.excalidraw *), ${sel} .modal:not(.excalidraw *), ${sel} dialog:not(.excalidraw *) { border-color: transparent !important; background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--cabin-chrome) border-box !important; }`,
 		// stitching just inside them
-		`${sel} .card { outline: 1px dashed var(--cabin-stitch); outline-offset: -6px; }`,
-		// primary actions are brushed chrome with dark text; the accent glows around what has focus
-		`${sel} .btn-primary { background: var(--cabin-chrome) !important; color: #141414 !important; border-color: transparent !important; box-shadow: inset 0 1px 0 rgb(255 255 255 / 60%), 0 1px 2px rgb(0 0 0 / 35%); }`,
-		`${sel} .btn-primary:hover { filter: brightness(1.06); }`,
-		`${sel} :focus-visible { outline-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent), 0 0 14px var(--cabin-glow) !important; }`,
+		`${sel} .card:not(.excalidraw *) { outline: 1px dashed var(--cabin-stitch); outline-offset: -6px; }`,
+		// primary actions are brushed chrome with dark text (unless an accent is chosen: then they take it);
+		// the accent glows around what has focus
+		`${sel}:not([data-accent]) .btn-primary { background: var(--cabin-chrome) !important; color: ${CABIN_CHROME_INK} !important; border-color: transparent !important; box-shadow: inset 0 1px 0 rgb(255 255 255 / 60%), 0 1px 2px rgb(0 0 0 / 35%); }`,
+		`${sel}:not([data-accent]) .btn-primary:hover { filter: brightness(1.06); }`,
+		`${sel} :focus-visible:not(.excalidraw *) { outline-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent), 0 0 14px var(--cabin-glow) !important; }`,
 		// fields and secondary buttons get a chrome rim; the chosen card and the active tab are lit
-		`${sel} textarea, ${sel} input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"]), ${sel} select, ${sel} .btn:not(.btn-primary, .btn-ghost, .btn-danger) { border-color: transparent !important; background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--cabin-chrome) border-box !important; }`,
+		`${sel} textarea:not(.excalidraw *), ${sel} input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], .excalidraw *), ${sel} select:not(.excalidraw *), ${sel} .btn:not(.btn-primary, .btn-ghost, .btn-danger, .excalidraw *) { border-color: transparent !important; background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--cabin-chrome) border-box !important; }`,
 		`${sel} .msg.user { border: 1px solid transparent; background: linear-gradient(var(--surface-3), var(--surface-3)) padding-box, var(--cabin-chrome) border-box !important; }`,
 		`${sel} .style[aria-pressed="true"] { border-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent), 0 0 18px var(--cabin-glow) !important; }`,
 		`${sel} .tb.active { box-shadow: inset 0 2px 0 var(--accent), 0 -8px 16px -10px var(--cabin-glow) !important; }`,
@@ -462,13 +465,15 @@ export function drawioCss(id: unknown, accent?: unknown): string {
 	const lines = [
 		":root {",
 		...Object.entries({ ...drawioVars(p, "light"), ...drawioVars(p, "dark") }).map(([k, v]) => `  ${k}: ${v};`),
-		...["accent", "accent-hover", "accent-ink", "ink", "ink-2", "faint", "border", "border-strong", "bg", "dot", "signal", "focus"].map((k) => `  --drawai-${k}: ${own(k)};`),
+		...["accent", "accent-hover", "accent-ink", "ink", "ink-2", "muted", "faint", "border", "border-strong", "bg", "surface", "dot", "signal", "focus"].map((k) => `  --drawai-${k}: ${own(k)};`),
 	];
 	if (a) lines.push(`  --focus-color: ${L.focus};`, `  --dark-focus-color: ${D.focus};`);
 	lines.push("}");
 	if (p.id === "cabin") {
 		lines.push(
-			`:root { --drawai-chrome: light-dark(${CABIN_CHROME.light}, ${CABIN_CHROME.dark}); --drawai-glow: color-mix(in srgb, var(--drawai-accent) 38%, transparent); }`,
+			// (light-dark() takes colours, not gradients: the dark chrome comes with draw.io's dark mode, on <body>)
+			`:root { --drawai-chrome: ${CABIN_CHROME.light}; --drawai-glow: color-mix(in srgb, var(--drawai-accent) 38%, transparent); }`,
+			`body.geDarkMode { --drawai-chrome: ${CABIN_CHROME.dark}; }`,
 			// the ambient line along the toolbar's edge that faces the diagram (a layer of its own: draw.io
 			// sets the toolbar's shadow itself), wherever Settings puts the toolbar
 			".geEditor > .geToolbarContainer::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--drawai-accent); box-shadow: 0 0 10px 1px var(--drawai-glow); pointer-events: none; z-index: 1; }",
@@ -480,7 +485,7 @@ export function drawioCss(id: unknown, accent?: unknown): string {
 			`.geDarkMode body.geEditor, body.geEditor.geDarkMode { background-image: ${GRAIN.dark} !important; }`,
 			// stitching down the shapes panel's edge (draw.io's own 1px border, dashed: nothing moves)
 			".geSidebarContainer:not(.geFormatContainer) { border-right-style: dashed !important; border-right-color: light-dark(#b9a893, #5a4c46) !important; }",
-			".gePrimaryBtn, .geBtn.gePrimaryBtn { background: var(--drawai-chrome) !important; color: #141414 !important; }",
+			...(a ? [] : [`.gePrimaryBtn, .geBtn.gePrimaryBtn { background: var(--drawai-chrome) !important; color: ${CABIN_CHROME_INK} !important; }`]),
 			".geDialog, .mxPopupMenu { border: 1px solid transparent !important; background: linear-gradient(light-dark(var(--dialog-color), var(--dark-dialog-color)), light-dark(var(--dialog-color), var(--dark-dialog-color))) padding-box, var(--drawai-chrome) border-box !important; }",
 		);
 	}

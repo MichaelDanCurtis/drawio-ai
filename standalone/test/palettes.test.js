@@ -143,3 +143,14 @@ test("a page as the app serves it: the theme's files right after tokens.css, the
 	}
 	assert.throws(() => P.themedPage("<html>", "\"><script>", { palette: "omni", accent: null }));
 });
+
+test("Cabin's chrome: its dark text reads on every stop of both gradients; the accent, when chosen, takes the primary buttons back", () => {
+	for (const mode of ["light", "dark"])
+		for (const stop of P.CABIN_CHROME[mode].match(/#[0-9a-f]{6}/g)) assert.ok(P.contrast(P.CABIN_CHROME_INK, stop) >= 4.5, `${mode} ${stop}`);
+	assert.ok(P.drawioCss("cabin").includes(".gePrimaryBtn"));
+	assert.ok(!P.drawioCss("cabin", "#2f6fde").includes(".gePrimaryBtn"));
+	assert.ok(!/light-dark\([^)]*gradient/.test(P.drawioCss("cabin")), "light-dark() takes colours only");
+	assert.ok(P.paletteCss().includes(':root[data-palette="cabin"]:not([data-accent]) .btn-primary'));
+	// and none of it reaches Excalidraw's own controls
+	for (const line of P.paletteCss().split("\n").filter((l) => /textarea|select|dialog|focus-visible/.test(l))) assert.ok(line.includes(".excalidraw *"), line);
+});
