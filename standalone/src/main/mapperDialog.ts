@@ -1,4 +1,5 @@
-import { app, BaseWindow, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
+import { app, BaseWindow, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { editorBackground } from "./look";
 import * as fs from "fs";
 import * as path from "path";
 import { agentEnv } from "./agents";
@@ -94,7 +95,7 @@ export class MapperDialog {
 			minWidth: 640,
 			minHeight: 480,
 			title: "Map Something",
-			backgroundColor: nativeTheme.shouldUseDarkColors ? "#1e1e22" : "#ffffff",
+			backgroundColor: editorBackground(),
 			show: false,
 			webPreferences: { preload: path.join(paths.out, "preload-mapper.js"), contextIsolation: true, sandbox: true, nodeIntegration: false },
 		});

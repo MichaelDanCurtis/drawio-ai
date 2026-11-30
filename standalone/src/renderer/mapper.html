@@ -34,13 +34,13 @@
 	/* a vendor's own logo keeps its colours, on white in both themes */
 	.cat .ico.brand, .cat.active .ico.brand { background: #ffffff; border: 1px solid var(--border); }
 	.cat .ico.brand img { width: 24px; height: 24px; object-fit: contain; display: block; }
-	.cat.active .ico.brand { border-color: var(--ink); }
+	.cat.active .ico.brand { border-color: var(--accent); }
 	.cat small { display: block; color: var(--faint); font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; line-height: 1.5; }
 	.recipe { display: block; width: 100%; text-align: left; border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; padding: 8px 11px; border-radius: 10px; margin-bottom: 6px; cursor: pointer; animation: rise var(--dur) var(--ease-enter) backwards; transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
 	.recipe:nth-child(2) { animation-delay: 30ms; } .recipe:nth-child(3) { animation-delay: 60ms; } .recipe:nth-child(4) { animation-delay: 90ms; } .recipe:nth-child(n + 5) { animation-delay: 120ms; }
 	#recipes.settled .recipe { animation: none; }
 	.recipe:hover { border-color: var(--control-line); }
-	.recipe.active { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+	.recipe.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 	.recipe b { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 13px; line-height: 1.3; }
 	.recipe > span { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.badge { display: inline-flex; padding: 1px 7px; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); font-family: var(--font-mono); font-size: 9.5px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); }
@@ -55,7 +55,7 @@
 	textarea { min-height: 72px; resize: vertical; font-family: var(--font-mono); font-size: 12px; }
 	.check { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); cursor: pointer; transition: border-color var(--dur-fast) var(--ease-out); }
 	.check:hover { border-color: var(--control-line); }
-	.check:has(input:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+	.check:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 	.check input { margin-top: 3px; }
 	.actions { display: flex; gap: 8px; align-items: center; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); max-width: 620px; }
 	.safety { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }

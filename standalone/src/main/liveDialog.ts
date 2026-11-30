@@ -1,4 +1,5 @@
-import { BrowserWindow, clipboard, ipcMain, nativeTheme, shell } from "electron";
+import { BrowserWindow, clipboard, ipcMain, shell } from "electron";
+import { pageBackground } from "./look";
 import * as path from "path";
 import { DiagramWindow } from "./diagramWindow";
 import { findBoard, NeedsInvite } from "./live/connection";
@@ -46,7 +47,7 @@ export class LiveDialog {
 			minWidth: 420,
 			minHeight: 420,
 			title: "Go Live",
-			backgroundColor: nativeTheme.shouldUseDarkColors ? "#000000" : "#f3f2ef",
+			backgroundColor: pageBackground(),
 			show: false,
 			webPreferences: { preload: path.join(paths.out, "preload-live.js"), contextIsolation: true, sandbox: true, nodeIntegration: false },
 		});

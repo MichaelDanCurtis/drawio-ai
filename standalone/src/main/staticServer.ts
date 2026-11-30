@@ -1,5 +1,6 @@
 import { storageLiteral } from "./drawioStorage";
 import { EXCALIDRAW_SOURCE } from "./excalidrawFile";
+import { themedPage } from "../palettes/palettes";
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as http from "http";
@@ -40,6 +41,8 @@ export class StaticServer {
 	private server: http.Server | undefined;
 	public base = "";
 	private pages = new Map<string, EditorPageOptions>();
+	/** The colour theme and accent the app's pages open with (main.ts sets it; see look.ts). */
+	public look: () => { palette: string; accent: string | null } = () => ({ palette: "omni", accent: null });
 
 	public async start(): Promise<void> {
 		this.server = http.createServer((req, res) => this.handle(req, res));
@@ -101,8 +104,10 @@ export class StaticServer {
 				.replace(/\$\$cspSource\$\$/g, this.base)
 				// (the Excalidraw page: what a drawing saved here names as its source)
 				.replace("$$source$$", EXCALIDRAW_SOURCE);
+			// the colour theme: its files, and the theme and accent there before the page paints (see palettes.ts)
+			const themed = themedPage(html, nonce, this.look());
 			res.writeHead(200, { "content-type": MIME[".html"], "cache-control": "no-store" });
-			return void res.end(html);
+			return void res.end(themed);
 		}
 		let file: string | undefined;
 		if (["/plugin/theme.js", "/plugin/drawio-plugin.js", "/plugin/drawio-plugin.js.map", "/plugin/desktop-menu.js", "/plugin/desktop-toolbar.js", "/plugin/desktop-menubar.js", "/plugin/presentation.js"].includes(p)) {

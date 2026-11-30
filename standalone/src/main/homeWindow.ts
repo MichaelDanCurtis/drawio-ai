@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } from "electron";
+import { pageBackground } from "./look";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -132,7 +133,7 @@ export class HomeWindow {
 			minWidth: 760,
 			minHeight: 480,
 			title: "OmniDraw",
-			backgroundColor: nativeTheme.shouldUseDarkColors ? "#000000" : "#f3f2ef",
+			backgroundColor: pageBackground(),
 			show: false,
 			webPreferences: { preload: path.join(paths.out, "preload-home.js"), contextIsolation: true, sandbox: true, nodeIntegration: false },
 		});

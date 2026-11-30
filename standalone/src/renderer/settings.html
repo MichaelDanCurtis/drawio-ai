@@ -50,9 +50,24 @@
 	.styles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 	.style { text-align: left; border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; border-radius: 12px; padding: 12px 14px; cursor: pointer; transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
 	.style:hover { border-color: var(--control-line); }
-	.style[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+	.style[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 	.style b { display: block; font-weight: 500; margin-bottom: 8px; }
 	.style .preview { display: flex; gap: 10px; color: var(--ink); flex-wrap: wrap; }
+	/* the colour themes: each card shows its light and dark version side by side */
+	.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+	.theme small { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; margin-top: 6px; }
+	.theme b span { color: var(--faint); font-weight: 400; margin-left: 6px; font-size: 12px; }
+	.theme .swatch { display: flex; height: 58px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
+	.theme .half { flex: 1; padding: 8px; display: flex; flex-direction: column; gap: 5px; }
+	.theme .card-mini { flex: 1; border-radius: 4px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+	.theme .line { height: 3px; border-radius: 2px; }
+	.theme .pill { height: 8px; width: 28px; border-radius: 999px; margin-top: auto; }
+	.accents { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+	.accent { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--border-strong); cursor: pointer; padding: 0; transition: box-shadow var(--dur-fast) var(--ease-out); }
+	.accent[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
+	.accent.own { width: auto; border-radius: var(--radius-pill); padding: 0 12px; font: inherit; font-size: 12px; background: var(--surface); color: var(--ink-2); }
+	.accent.custom { position: relative; overflow: hidden; background: conic-gradient(#e5484d, #f5a524, #46a758, #0ea5a4, #3e63dd, #8e4ec6, #e5484d); }
+	.accent.custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; border: 0; padding: 0; }
 	.agent { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); margin-bottom: 12px; overflow: hidden; animation: rise var(--dur) var(--ease-enter) backwards; }
 	.agent > header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
 	.agent > header b { font-weight: 500; }
@@ -110,12 +125,22 @@
 				<h2>Appearance</h2>
 				<p class="lead">How OmniDraw looks: the chat, the Mapper, Settings and draw.io's own toolbars and panels. Diagrams keep their own colours.</p>
 				<div class="group">
-					<span class="label">Theme</span>
-					<div class="seg" role="group" aria-label="Theme" id="theme">
+					<span class="label">Mode</span>
+					<div class="seg" role="group" aria-label="Light or dark" id="theme">
 						<button data-value="system" aria-pressed="false">System</button>
 						<button data-value="light" aria-pressed="false">Light</button>
 						<button data-value="dark" aria-pressed="false">Dark</button>
 					</div>
+				</div>
+				<div class="group">
+					<span class="label">Theme</span>
+					<div class="themes" id="palettes" role="group" aria-label="Colour theme"></div>
+					<span class="field-hint">Every theme has a light and a dark version; Mode picks between them. Diagrams keep their own colours.</span>
+				</div>
+				<div class="group">
+					<span class="label">Accent</span>
+					<div class="accents" id="accents" role="group" aria-label="Accent colour"></div>
+					<span class="field-hint">Primary buttons, selection and focus rings. Each theme shifts it a little where needed, so text on it stays readable.</span>
 				</div>
 				<div class="group">
 					<span class="label">Toolbar</span>
@@ -267,7 +292,106 @@
 	}
 
 	const PREVIEW = ["zoomIn", "undo", "layers", "map", "sparkle", "gear"];
+	const P = window.OmniPalettes;
+	function setAppearance(change) {
+		set({ appearance: { ...state.settings.appearance, ...change } });
+	}
+	function renderPalettes(s) {
+		const box = $("palettes");
+		box.textContent = "";
+		if (!P) return;
+		for (const p of P.PALETTES) {
+			const b = document.createElement("button");
+			b.className = "style theme";
+			b.dataset.palette = p.id;
+			b.setAttribute("aria-pressed", String(p.id === (s.appearance.palette || "omni")));
+			const sw = document.createElement("span");
+			sw.className = "swatch";
+			for (const mode of ["light", "dark"]) {
+				const t = P.tokens(p, mode, s.appearance.accent);
+				const half = document.createElement("span");
+				half.className = "half";
+				half.style.background = t.bg;
+				const card = document.createElement("span");
+				card.className = "card-mini";
+				card.style.background = t.surface;
+				card.style.border = "1px solid " + t.border;
+				for (const [w, c] of [["70%", t.ink], ["45%", t.faint]]) {
+					const l = document.createElement("span");
+					l.className = "line";
+					l.style.width = w;
+					l.style.background = c;
+					card.appendChild(l);
+				}
+				const pill = document.createElement("span");
+				pill.className = "pill";
+				pill.style.background = t.accent;
+				card.appendChild(pill);
+				half.appendChild(card);
+				sw.appendChild(half);
+			}
+			const name = document.createElement("b");
+			name.textContent = p.name;
+			name.style.margin = "8px 0 0";
+			if (p.versions) {
+				const v = document.createElement("span");
+				v.textContent = p.versions.light + " · " + p.versions.dark;
+				name.appendChild(v);
+			}
+			const blurb = document.createElement("small");
+			blurb.textContent = p.blurb;
+			b.append(sw, name, blurb);
+			b.onclick = () => setAppearance({ palette: p.id });
+			box.appendChild(b);
+		}
+	}
+	function renderAccents(s) {
+		const box = $("accents");
+		box.textContent = "";
+		if (!P) return;
+		const current = s.appearance.accent || null;
+		const own = document.createElement("button");
+		own.className = "accent own";
+		own.textContent = "Theme's own";
+		own.setAttribute("aria-pressed", String(!current));
+		own.onclick = () => setAppearance({ accent: null });
+		box.appendChild(own);
+		const known = P.ACCENTS.some((a) => a.hex === current);
+		for (const a of P.ACCENTS) {
+			const b = document.createElement("button");
+			b.className = "accent";
+			b.dataset.accent = a.id;
+			b.style.background = a.hex;
+			b.setAttribute("aria-label", a.name);
+			b.setAttribute("aria-pressed", String(a.hex === current));
+			b.title = a.name;
+			b.onclick = () => setAppearance({ accent: a.hex });
+			box.appendChild(b);
+		}
+		const custom = document.createElement("label");
+		custom.className = "accent custom";
+		custom.setAttribute("aria-pressed", String(!!current && !known));
+		if (current && !known) custom.style.background = current;
+		const input = document.createElement("input");
+		input.type = "color";
+		input.value = current || "#2f6fde";
+		input.setAttribute("aria-label", "Your own colour");
+		input.addEventListener("change", () => setAppearance({ accent: input.value }));
+		custom.appendChild(input);
+		custom.title = "Your own colour";
+		box.appendChild(custom);
+	}
 	function renderAppearance(s) {
+		// the controls are made again with each change: the one that had the keyboard keeps it
+		const had = document.activeElement;
+		const palette = had && had.closest && had.closest("#palettes .theme") ? had.closest(".theme").dataset.palette : null;
+		const accent = had && had.closest && had.closest("#accents") ? (had.dataset.accent || (had.classList.contains("own") ? "own" : had.type === "color" ? "custom" : null)) : null;
+		renderPalettes(s);
+		renderAccents(s);
+		if (palette) document.querySelector(`#palettes .theme[data-palette="${CSS.escape(palette)}"]`)?.focus();
+		else if (accent === "own") document.querySelector("#accents .own")?.focus();
+		else if (accent === "custom") document.querySelector("#accents input[type=color]")?.focus();
+		else if (accent) document.querySelector(`#accents [data-accent="${CSS.escape(accent)}"]`)?.focus();
 		seg($("theme"), s.appearance.theme, (v) => set({ appearance: { ...state.settings.appearance, theme: v } }));
 		seg($("toolbarSide"), s.appearance.toolbar, (v) => set({ appearance: { ...state.settings.appearance, toolbar: v } }));
 		seg($("matrix"), s.appearance.matrix || "grey", (v) => set({ appearance: { ...state.settings.appearance, matrix: v } }));

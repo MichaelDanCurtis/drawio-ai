@@ -3,6 +3,7 @@ import * as fs from "fs";
 import * as path from "path";
 import type { AgentId } from "./agents";
 import type { ShapeLocation } from "./shapeLocations";
+import { cleanHex, DEFAULT_PALETTE, isPaletteId, type PaletteId } from "../palettes/palettes";
 import { cleanGalleries, DEFAULT_GALLERIES, type GalleryConfig, type GallerySource } from "./workshop/types";
 
 // (kept where the rest of the app looks for them; they live in files without Electron, which
@@ -49,7 +50,16 @@ export interface Settings {
 	chatWidth: number;
 	/** OmniDraw editor settings, with the same keys as the VS Code extension's `drawio-ai.*` settings. */
 	editor: Record<string, unknown>;
-	appearance: { theme: ThemeChoice; iconStyle: IconStyle; toolbar: ToolbarSide; matrix: MatrixStyle };
+	appearance: {
+		theme: ThemeChoice;
+		iconStyle: IconStyle;
+		toolbar: ToolbarSide;
+		matrix: MatrixStyle;
+		/** The colour theme (src/palettes/palettes.ts); System / Light / Dark picks its version. */
+		palette: PaletteId;
+		/** "#rrggbb" for primary buttons, selection and focus, or null for the theme's own. */
+		accent: string | null;
+	};
 	chat: {
 		/** Which side of the window the chat docks on. */
 		side: "right" | "left";
@@ -81,7 +91,7 @@ const DEFAULTS: Settings = {
 		"drawio-ai.selectChangedCells": false,
 		"drawio-ai.maxCellsInContext": 400,
 	},
-	appearance: { theme: "system", iconStyle: "dots2d", toolbar: "top", matrix: "grey" },
+	appearance: { theme: "system", iconStyle: "dots2d", toolbar: "top", matrix: "grey", palette: DEFAULT_PALETTE, accent: null },
 	chat: { side: "right", startCollapsed: false, allowAllByDefault: false },
 	models: {},
 	modelCatalog: {},
@@ -106,6 +116,9 @@ function merge(user: any): Settings {
 	if (!ICON_STYLES.includes(appearance.iconStyle)) appearance.iconStyle = (Object.hasOwn(OLD_ICON_STYLES, String(appearance.iconStyle)) ? OLD_ICON_STYLES[String(appearance.iconStyle)] : undefined) ?? DEFAULTS.appearance.iconStyle;
 	if (!["top", "left", "right", "bottom"].includes(appearance.toolbar)) appearance.toolbar = DEFAULTS.appearance.toolbar;
 	if (!MATRIX_STYLES.includes(appearance.matrix)) appearance.matrix = DEFAULTS.appearance.matrix;
+	// (both go into the editor's address and into styles: only known themes and plain #rrggbb)
+	if (!isPaletteId(appearance.palette)) appearance.palette = DEFAULT_PALETTE;
+	appearance.accent = cleanHex(appearance.accent);
 	const chat = { ...DEFAULTS.chat, ...obj(user.chat) };
 	if (chat.side !== "left") chat.side = "right";
 	chat.startCollapsed = !!chat.startCollapsed;

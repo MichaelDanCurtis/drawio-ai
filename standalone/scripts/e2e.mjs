@@ -43,6 +43,7 @@ const config = {
 	live: process.argv.includes("--live") || arg("live-join") ? {} : undefined,
 	workshop: process.argv.includes("--workshop"),
 	polish: process.argv.includes("--polish"),
+	themes: process.argv.includes("--themes"),
 	apiChat: process.argv.includes("--api-chat"),
 	excalidraw,
 	home,

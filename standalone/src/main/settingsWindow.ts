@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { pageBackground } from "./look";
 import * as fs from "fs";
 import * as path from "path";
 import { adapterPackages, AgentId, agentStatuses } from "./agents";
@@ -42,7 +43,7 @@ export class SettingsWindow {
 			minWidth: 600,
 			minHeight: 440,
 			title: "Settings",
-			backgroundColor: nativeTheme.shouldUseDarkColors ? "#000000" : "#f3f2ef",
+			backgroundColor: pageBackground(),
 			show: false,
 			webPreferences: { preload: path.join(paths.out, "preload-settings.js"), contextIsolation: true, sandbox: true, nodeIntegration: false },
 		});

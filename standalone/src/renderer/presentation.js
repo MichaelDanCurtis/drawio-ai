@@ -29,8 +29,8 @@
 		"@font-face { font-family: 'Space Grotesk'; font-weight: 400; font-display: swap; src: url('/ui/fonts/space-grotesk-latin-400-normal.woff2') format('woff2'); }",
 		"@font-face { font-family: 'Space Grotesk'; font-weight: 500; font-display: swap; src: url('/ui/fonts/space-grotesk-latin-500-normal.woff2') format('woff2'); }",
 		"@font-face { font-family: 'Space Mono'; font-weight: 400; font-display: swap; src: url('/ui/fonts/space-mono-latin-400-normal.woff2') format('woff2'); }",
-		":root { --dp-surface: #ffffff; --dp-ink: #141414; --dp-muted: #5f5d59; --dp-faint: #8b8984; --dp-line: #d2cfc8; --dp-signal: #d71921; --dp-shadow: 0 18px 48px rgb(20 20 20 / 12%), 0 2px 6px rgb(20 20 20 / 6%); --dp-ease: cubic-bezier(0.16, 0.84, 0.3, 1); }",
-		"html.drawai-dark { --dp-surface: #0f0f0f; --dp-ink: #ededed; --dp-muted: #9b9b9b; --dp-faint: #6b6b6b; --dp-line: #333333; --dp-signal: #e5262f; --dp-shadow: 0 18px 48px rgb(0 0 0 / 70%), 0 0 0 1px rgb(255 255 255 / 6%); }",
+		":root { --dp-surface: var(--drawai-surface, #ffffff); --dp-ink: var(--drawai-ink, #141414); --dp-muted: var(--drawai-muted, #5f5d59); --dp-faint: var(--drawai-faint, #8b8984); --dp-line: var(--drawai-border-strong, #d2cfc8); --dp-signal: var(--drawai-signal, #d71921); --dp-shadow: 0 18px 48px rgb(20 20 20 / 12%), 0 2px 6px rgb(20 20 20 / 6%); --dp-ease: cubic-bezier(0.16, 0.84, 0.3, 1); }",
+		"html.drawai-dark { --dp-surface: var(--drawai-surface, #0f0f0f); --dp-ink: var(--drawai-ink, #ededed); --dp-muted: var(--drawai-muted, #9b9b9b); --dp-faint: var(--drawai-faint, #6b6b6b); --dp-line: var(--drawai-border-strong, #333333); --dp-signal: var(--drawai-signal, #e5262f); --dp-shadow: 0 18px 48px rgb(0 0 0 / 70%), 0 0 0 1px rgb(255 255 255 / 6%); }",
 		"@keyframes drawai-rise { from { opacity: 0; transform: translateY(6px); } }",
 		"@keyframes drawai-rise-x { from { opacity: 0; transform: translate(-50%, 6px); } }",
 		// the two buttons: leave (bottom left) and the pages one after another (bottom right)
