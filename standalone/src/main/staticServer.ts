@@ -66,7 +66,7 @@ export class StaticServer {
 			.replace("$$lang$$", JSON.stringify("en"))
 			.replace("$$simpleLabels$$", "false")
 			.replace("$$chrome$$", JSON.stringify("1"))
-			.replace("$$customPluginPaths$$", JSON.stringify([`${base}/ui/icons.js`, `${base}/ui/brandmark.js`, `${base}/ui/tips.js`, `${base}/plugin/theme.js`, `${base}/plugin/drawio-plugin.js`, `${base}/plugin/desktop-menu.js`, `${base}/plugin/desktop-toolbar.js`, `${base}/plugin/desktop-menubar.js`, `${base}/plugin/presentation.js`]))
+			.replace("$$customPluginPaths$$", JSON.stringify([`${base}/ui/icons.js`, `${base}/ui/brandmark.js`, `${base}/ui/tips.js`, `${base}/ui/appmenu.js`, `${base}/plugin/theme.js`, `${base}/plugin/drawio-plugin.js`, `${base}/plugin/desktop-menu.js`, `${base}/plugin/desktop-toolbar.js`, `${base}/plugin/desktop-menubar.js`, `${base}/plugin/presentation.js`]))
 			// draw.io keeps the Scratchpad (and other libraries) in the page's IndexedDB when there is
 			// one. The app's pages get a new address (port) on every launch, so that database would be
 			// empty each time: without it draw.io falls back to localStorage, which the app keeps in

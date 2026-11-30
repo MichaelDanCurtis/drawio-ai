@@ -285,6 +285,15 @@ export async function runExcalidraw(server: StaticServer, config: E2eConfig, log
 	await fresh.whenLoaded();
 	expect(fresh.win.getTitle() === "Untitled drawing — OmniDraw" && (await elementIds(fresh)).length === 0, "a new drawing is empty and untitled");
 
+	// ----- the logo in the bar: the menu bar's menus under it; Escape closes them -----
+	await inEditor<void>(fresh, `bar.getElementById("mark").click();`);
+	await until("the logo's menu", () => inEditor<boolean>(fresh, `return !!document.querySelector(".omni-appmenu button");`));
+	const logoMenu = await inEditor<string[]>(fresh, `return [...document.querySelectorAll(".omni-appmenu button")].map((b) => b.textContent);`);
+	await inEditor<void>(fresh, `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));`);
+	await until("Escape to close the menu", () => inEditor<boolean>(fresh, `return !document.querySelector(".omni-appmenu");`));
+	log("logoMenu", logoMenu);
+	expect(["File", "Edit", "View", "Window"].every((m) => logoMenu.includes(m)), `the logo's menu has the menu bar's menus: ${logoMenu.join(", ")}`);
+
 	// ----- reopen the saved file -----
 	first.win.close();
 	await closed(first);

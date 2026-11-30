@@ -1,4 +1,5 @@
-import { app, dialog, Menu, MenuItemConstructorOptions, nativeTheme, session, shell, webContents, type WebContents } from "electron";
+import { app, BaseWindow, dialog, Menu, MenuItemConstructorOptions, nativeTheme, session, shell, webContents, type WebContents } from "electron";
+import { invokeMenuItem, runMenuRole, snapshotMenu, type MenuItemLike } from "./appMenu";
 import { currentLook, installLook } from "./look";
 import * as fs from "fs";
 import * as path from "path";
@@ -230,6 +231,11 @@ function scheduleMenu(): void {
 /** The document in front, of either kind (Save, the chat and the developer tools are the same for both). */
 const doc = () => documentWindows.front();
 
+/** Settings at the end of File where there is no app menu (Windows, Linux): the logo's menu and the menu bar reach it there. */
+function settingsOutsideMac(): MenuItemConstructorOptions[] {
+	return process.platform === "darwin" ? [] : [{ type: "separator" }, { label: "Settings…", accelerator: "CmdOrCtrl+,", click: () => openSettings() }];
+}
+
 /** The app's own menu (macOS). */
 function appMenu(): MenuItemConstructorOptions[] {
 	if (process.platform !== "darwin") return [];
@@ -324,6 +330,7 @@ function excalidrawMenu(): MenuItemConstructorOptions[] {
 				{ label: "Export as SVG…", click: () => void x()?.exportInteractive("svg") },
 				{ type: "separator" },
 				{ role: "close" },
+				...settingsOutsideMac(),
 			],
 		},
 		{
@@ -381,6 +388,7 @@ function buildMenu(): void {
 				{ label: "Print…", accelerator: "CmdOrCtrl+P", click: () => void w()?.print() },
 				{ type: "separator" },
 				{ role: "close" },
+				...settingsOutsideMac(),
 			],
 		},
 		dm?.edit?.length ? { label: "Edit", submenu: drawioItems(front!, dm.edit) } : { role: "editMenu" },
@@ -506,6 +514,42 @@ app.whenReady().then(async () => {
 	ExcalidrawWindow.onStayed = () => (DiagramWindow.quitting = false);
 	ExcalidrawWindow.onFront = () => scheduleMenu();
 	ExcalidrawWindow.onClosed = () => scheduleMenu();
+	// the logo's menu in a document's window: the menu bar's own menus (see appMenu.ts)
+	const appMenuHooks = {
+		snapshot: () => snapshotMenu((Menu.getApplicationMenu()?.items ?? []) as unknown as MenuItemLike[]),
+		run: (p: unknown, label: unknown) => {
+			// (after the page's own click is done: a menu item may open a dialog or move the focus)
+			setImmediate(() => {
+				const win = BaseWindow.getFocusedWindow() ?? undefined, wc = webContents.getFocusedWebContents() ?? undefined;
+				invokeMenuItem((Menu.getApplicationMenu()?.items ?? []) as unknown as MenuItemLike[], p, label, win, wc, (role) => runRole(role, win, wc));
+			});
+		},
+	};
+	/** A system item picked from the logo's menu: the menu bar runs these itself, a click does not (see appMenu.ts). */
+	const runRole = (role: string, win: BaseWindow | undefined, wc: WebContents | undefined) =>
+		runMenuRole(role, {
+			quit: () => app.quit(),
+			about: () => app.showAboutPanel(),
+			hide: () => app.hide(),
+			hideOthers: () => Menu.sendActionToFirstResponder("hideOtherApplications:"),
+			unhide: () => Menu.sendActionToFirstResponder("unhideAllApplications:"),
+			front: () => Menu.sendActionToFirstResponder("arrangeInFront:"),
+			clearRecentDocuments: () => app.clearRecentDocuments(),
+			close: () => win?.close(),
+			minimize: () => win?.minimize(),
+			zoom: () => (win ? (win.isMaximized() ? win.unmaximize() : win.maximize()) : undefined),
+			togglefullscreen: () => win?.setFullScreen(!win.isFullScreen()),
+			undo: () => wc?.undo(),
+			redo: () => wc?.redo(),
+			cut: () => wc?.cut(),
+			copy: () => wc?.copy(),
+			paste: () => wc?.paste(),
+			pasteAndMatchStyle: () => wc?.pasteAndMatchStyle(),
+			delete: () => wc?.delete(),
+			selectAll: () => wc?.selectAll(),
+		});
+	DiagramWindow.appMenu = appMenuHooks;
+	ExcalidrawWindow.appMenu = appMenuHooks;
 	DiagramWindow.appCommands = { newDiagram: () => void openFile(), newDrawing: () => void newDrawing(), open: () => void openDialog(), settings: (section) => openSettings(section), workshop: (mode) => WorkshopWindow.open(server, mode ?? "gallery") };
 	SettingsWindow.openWorkshop = () => WorkshopWindow.open(server, "gallery");
 	WorkshopWindow.openSettings = (section) => openSettings(section);

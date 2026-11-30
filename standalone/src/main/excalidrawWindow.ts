@@ -1,4 +1,5 @@
 import { app, BaseWindow, dialog, ipcMain, shell, WebContentsView } from "electron";
+import type { AppMenuNode } from "./appMenu";
 import { pageBackground } from "./look";
 import * as fs from "fs";
 import * as path from "path";
@@ -34,6 +35,8 @@ export class ExcalidrawWindow implements DocumentWindow {
 	private static byEditor = new Map<number, ExcalidrawWindow>();
 	private static byChat = new Map<number, ExcalidrawWindow>();
 	/** App-level commands the window's bar and Excalidraw's menu can run. Set by main.ts. */
+	/** The menu bar's menus as they are now, and a pick from them: the logo's menu in the bar (see appMenu.ts). */
+	public static appMenu: { snapshot(): AppMenuNode[]; run(path: unknown, label: unknown): void } = { snapshot: () => [], run: () => undefined };
 	public static appCommands: { newDrawing(): void; open(): void; openPath(file: string): void; settings(section?: string): void } = { newDrawing: () => undefined, open: () => undefined, openPath: () => undefined, settings: () => undefined };
 	/** Called when a window comes to the front (it got the focus, or its drawing has just loaded), and after one closes: main.ts rebuilds the menu bar. */
 	public static onFront: (() => void) | undefined;
@@ -300,6 +303,12 @@ export class ExcalidrawWindow implements DocumentWindow {
 			}
 			case "command":
 				this.runCommand(String(msg.command));
+				break;
+			case "appMenu":
+				this.sendToEditor({ type: "appMenu", reqId: msg.reqId, menus: ExcalidrawWindow.appMenu.snapshot() });
+				break;
+			case "appMenuPick":
+				ExcalidrawWindow.appMenu.run(msg.path, msg.label);
 				break;
 			case "openPath":
 				if (typeof msg.path === "string" && path.isAbsolute(msg.path)) ExcalidrawWindow.appCommands.openPath(msg.path);
