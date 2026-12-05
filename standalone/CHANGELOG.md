@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.6]
+
 - **The menus in the window.** Clicking the logo at the start of the toolbar (or of an Excalidraw drawing's bar) shows the menu bar's menus under it: OmniDraw, File, Edit, View, Arrange, Extras, Shapes, Agent, Map, Window and Help, each with its submenus, ticks, shortcuts and what is unavailable greyed out, as the Mac's menu bar has them at that moment. Picking an item does what the same item does in the menu bar. The keyboard works too: the arrow keys move through the menus, Return picks, Escape closes. Settings is in the OmniDraw menu, and ⌘, still opens it.
 - **Colour themes.** Settings → Appearance → **Theme** changes every window: the home screen, the chat, Settings, the Mapper, the Workshop, Go live, the bar over an Excalidraw drawing, and draw.io's own toolbars, panels and menus. Each theme has a light and a dark version, and **Mode** (System, Light, Dark; until now called Theme) picks between them. Diagrams keep their own colours: a diagram exports the same under every theme.
   - **Omni**, the app's own look, as before.
