@@ -366,7 +366,8 @@ export class ExcalidrawWindow implements DocumentWindow {
 	}
 
 	/** The drawing as the contents of a file of that format, checked (see excalidrawFile.ts), and what it held then. */
-	private async contents(format: ExcalidrawFormat): Promise<{ bytes: Buffer; stamp: string }> {
+	/** The drawing as a file's contents, or ("card") as the picture its card on the home screen shows (a PNG without the drawing in it). */
+	private async contents(format: ExcalidrawFormat | "card"): Promise<{ bytes: Buffer; stamp: string }> {
 		if (!this.loaded) throw new Error("The drawing is still loading. Try again in a moment.");
 		const r = await new Promise<Serialized>((resolve, reject) => {
 			const id = ++this.requestSeq;
@@ -377,7 +378,7 @@ export class ExcalidrawWindow implements DocumentWindow {
 			this.requests.set(id, { resolve, reject, timer });
 			this.sendToEditor({ type: "serialize", id, format });
 		});
-		const bytes = format === "json" ? Buffer.from(sceneTextToWrite(r.data), "utf8") : pictureToWrite(format, r.data, r.elements);
+		const bytes = format === "json" ? Buffer.from(sceneTextToWrite(r.data), "utf8") : format === "card" ? cardPicture(r.data) : pictureToWrite(format, r.data, r.elements);
 		return { bytes, stamp: r.stamp };
 	}
 
@@ -484,7 +485,7 @@ export class ExcalidrawWindow implements DocumentWindow {
 
 	public async picture(): Promise<Buffer | undefined> {
 		// (the picture comes with the mark of what it is a picture of: only the saved drawing's is the file's)
-		const { bytes, stamp } = await this.contents("png");
+		const { bytes, stamp } = await this.contents("card");
 		return stamp === this.savedStamp ? bytes : undefined;
 	}
 
@@ -732,6 +733,13 @@ export class ExcalidrawWindow implements DocumentWindow {
 }
 
 /** What the editor page hands over when asked for the drawing. */
+/** A card's picture as the editor handed it over: a PNG (never written to the drawing's file). */
+function cardPicture(data: unknown): Buffer {
+	const bytes = data instanceof Uint8Array ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : undefined;
+	if (!bytes || bytes.length < 8 || bytes.readUInt32BE(0) !== 0x89504e47) throw new Error("The editor did not hand over a picture.");
+	return bytes;
+}
+
 interface Serialized {
 	data: unknown;
 	stamp: string;

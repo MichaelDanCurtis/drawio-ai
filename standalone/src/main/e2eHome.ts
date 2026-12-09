@@ -4,14 +4,14 @@
 // renamed, moved and trashed from the home screen while it is open in a window, a version is gone
 // back to, the trash gives back and deletes, and the window is screenshot in light and dark.
 // No agent is started and nothing leaves the machine.
-import { dialog, nativeTheme } from "electron";
+import { dialog, nativeImage, nativeTheme } from "electron";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { DiagramWindow } from "./diagramWindow";
 import { documentWindows } from "./documentShell";
 import type { AppCommands, E2eConfig } from "./e2e";
-import { addElement, elementIds, expect, pause, until } from "./e2eExcalidraw";
+import { addElement, elementIds, expect, inEditor, pause, until } from "./e2eExcalidraw";
 import { ExcalidrawWindow } from "./excalidrawWindow";
 import { HomeWindow } from "./homeWindow";
 import { loadRecord, saveRecord } from "./mapper/store";
@@ -368,6 +368,38 @@ export async function runHome(server: StaticServer, config: E2eConfig, log: (k: 
 		await direct.whenLoaded();
 		direct.win.close();
 		await until("the diagram's window to close", () => direct.win.isDestroyed());
+	}
+
+	// ----- a large drawing's card picture (made after each save): how long it holds up the main process -----
+	{
+		const big = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "omnidraw-big-")), "Big.excalidraw");
+		fs.copyFileSync(config.file, big);
+		const bw = (await ExcalidrawWindow.open(server, big))!;
+		await bw.whenLoaded();
+		// sixty shapes over about 3000 by 2000
+		await inEditor<void>(
+			bw,
+			`const els = x.convertToExcalidrawElements(Array.from({ length: 60 }, (_, i) => ({ type: i % 2 ? "ellipse" : "rectangle", id: "big-" + i, x: (i % 10) * 290, y: Math.floor(i / 10) * 330, width: 220, height: 160, backgroundColor: "#a5d8ff", fillStyle: "hachure" })), { regenerateIds: false });
+			x.api.updateScene({ elements: [...x.api.getSceneElementsIncludingDeleted(), ...els], captureUpdate: x.CaptureUpdateAction.IMMEDIATELY });`
+		);
+		expect(await bw.save(), "the large drawing is saved");
+		let longest = 0;
+		let last = performance.now();
+		const watch = setInterval(() => {
+			const now = performance.now();
+			longest = Math.max(longest, now - last);
+			last = now;
+		}, 5);
+		const t0 = Date.now();
+		// (as the home screen makes a card's picture: the editor's picture, made no wider than the card)
+		const made = await bw.picture();
+		const image = made && nativeImage.createFromBuffer(made);
+		const card = image && !image.isEmpty() ? (image.getSize().width > 720 ? image.resize({ width: 720, quality: "good" }) : image).toPNG() : undefined;
+		clearInterval(watch);
+		log("homeLargePicture", { madeBytes: made?.length, made: image?.getSize(), cardBytes: card?.length, ms: Date.now() - t0, longestStallMs: Math.round(longest) });
+		expect(card && card.length > 0, "a large drawing's card has a picture");
+		bw.win.close();
+		await until("the large drawing's window to close", () => bw.win.isDestroyed());
 	}
 
 	// ----- with the last document closed, the home screen is what is left: it comes back if it was closed -----

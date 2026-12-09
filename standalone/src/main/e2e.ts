@@ -118,11 +118,16 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 		{
 			const t1 = Date.now();
 			const second = await DiagramWindow.open(server);
+			// (and what its editor sends the app while it loads, and for a moment after)
+			second.traffic = new Map();
 			await second.whenLoaded();
+			const loadedMs = Date.now() - t1;
+			await new Promise((r) => setTimeout(r, 1000));
 			const appJs = await second.editorView.webContents.executeJavaScript(
 				`(() => { const e = performance.getEntriesByType("resource").find((r) => /\\/js\\/app\\.min\\.js$/.test(r.name)); return e ? { transferSize: e.transferSize, bodySize: e.encodedBodySize, ms: Math.round(e.duration) } : null; })()`
 			);
-			log("secondWindow", { loadedMs: Date.now() - t1, appMinJs: appJs });
+			log("secondWindow", { loadedMs, appMinJs: appJs, toApp: Object.fromEntries(second.traffic) });
+			second.traffic = undefined;
 			second.chat.dispose();
 			second.win.destroy();
 			if (!appJs || appJs.transferSize > 100_000) throw new Error(`A second window fetched draw.io's app.min.js again: ${JSON.stringify(appJs)}`);
