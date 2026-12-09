@@ -137,7 +137,9 @@ test("the Mapper's commands, view and menus are contributed, and what needs a cl
 });
 
 test("the extension bundles the Mapper's database drivers from its own packages, in step with the desktop app's", () => {
-	const desktop = JSON.parse(read("standalone/package.json")).dependencies;
+	// (the desktop app's packages, wherever it lists them: what it bundles into its own code, js-yaml among them, is a devDependency there)
+	const desktopPkg = JSON.parse(read("standalone/package.json"));
+	const desktop = { ...desktopPkg.devDependencies, ...desktopPkg.dependencies };
 	const config = read("webpack.config.ts");
 	for (const driver of ["pg", "mysql2", "mssql", "oracledb", "mongodb"]) {
 		assert.equal(pkg.devDependencies[driver], desktop[driver], `${driver}: the extension and the desktop app ask for different versions`);

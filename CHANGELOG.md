@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Code links: double-clicking a shape to follow its code link no longer runs anything in its label. The label is read for its text in a document of its own, so markup in it such as `<img onerror>` is neither loaded nor run. The text it gives is the same as before.
 - `drawio_export`: an export to a file on this computer's disk is placed by where it really is, and written without following a symbolic link. Links were refused already, by asking VS Code about each part of the path and then writing through VS Code's file API, which follows a link: one put in the file's place in the moment between the last check and the write was written through. Now the links in the folders are resolved on the disk itself, and an export whose real place is outside the workspace folder (or the diagram's folder, with no folder open) is refused; a new file is made only if nothing has its name by then; and a file you agreed to replace is written into only if it is still a plain file under that name. A file that has a second name (a hard link) is not replaced. Workspaces that are not on this computer's disk (remote, virtual) are written as before.
 
 ## [0.5.0]

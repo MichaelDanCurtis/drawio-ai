@@ -56,6 +56,11 @@ export class StaticServer {
 		return `${this.base}/editor/${id}.html`;
 	}
 
+	/** A window's editor page is gone with its window: its options (which reach the window itself) are let go. */
+	public forgetPage(id: string): void {
+		this.pages.delete(id);
+	}
+
 	private editorHtml(o: EditorPageOptions): string {
 		const base = this.base;
 		return (webviewHtml as string)

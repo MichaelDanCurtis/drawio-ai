@@ -191,8 +191,3 @@ export function abortable<T>(signal: AbortSignal, promise: Promise<T>): Promise<
 export function checkAborted(signal: AbortSignal): void {
 	if (signal.aborted) throw new MapperError("Cancelled");
 }
-
-/** Schema filter for SQL: a comma list ("" = all non-system schemas). */
-export function schemaParam(schemas: string[]): string {
-	return schemas.join(",");
-}

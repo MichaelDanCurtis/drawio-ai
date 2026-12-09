@@ -117,6 +117,20 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 		// waiting for it, and so did its chat)
 		log("shellEnv", { inlineReads: agentEnvInlineReads(), known: agentEnvKnown() });
 		if (agentEnvInlineReads()) throw new Error(`The login shell was read ${agentEnvInlineReads()} time(s) while the first window opened, holding the app up.`);
+		// The AI SDKs are files of their own beside main.js (build.mjs), loaded only once an API key is
+		// used: none is loaded yet, and then each loads and makes a client (made only: nothing is sent,
+		// and the key is not a key).
+		{
+			const sdkFiles = () => Object.keys(require.cache).filter((f) => /[\\/]sdk-(anthropic|openai)\.js$/.test(f)).map((f) => path.relative(__dirname, f)).sort();
+			const atStart = sdkFiles();
+			const { anthropicClient } = await import("./api/anthropic");
+			const { openAiClient } = await import("./api/openai");
+			const clients = [typeof anthropicClient("not-a-key", "http://127.0.0.1:9").messages.create, typeof openAiClient("not-a-key", "http://127.0.0.1:9").responses.create];
+			const loaded = sdkFiles();
+			log("sdks", { atStart, clients, loaded });
+			if (atStart.length || clients.some((c) => c !== "function") || loaded.join() !== "sdk-anthropic.js,sdk-openai.js")
+				throw new Error("The AI SDKs are not loaded as they should be: only once an API key is used, and from their own files beside main.js.");
+		}
 		const diagnose = async (label: string) => {
 			w.traffic = new Map();
 			const wc = w.editorView.webContents;
@@ -961,6 +975,10 @@ async function runLive(w: DiagramWindow, server: StaticServer, config: E2eConfig
 	await waitFor(() => ended3, 10_000);
 	log("liveHostClosedWindow", { boardWhenTheWindowWasGone: goneAtClose, guestTold: ended3 });
 	if (goneAtClose !== 404) throw new Error("The board outlived its host's window.");
+	// (a closed window's editor page goes with it: what was kept for that page held the whole window in memory)
+	const closedPage = (await fetch(`${server.base}/editor/${hostWin.id}.html`)).status;
+	log("closedWindowPage", closedPage);
+	if (closedPage !== 404) throw new Error("A closed window's editor page is still served, and the window kept in memory with it.");
 	// A window closed while sharing is still starting (the server is making the board): it waits, and
 	// the board that was made is closed with it rather than left behind.
 	const early = await DiagramWindow.open(server, undefined, { xml: await w.client.getXml(), name: "A third diagram" });

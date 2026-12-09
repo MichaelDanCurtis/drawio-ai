@@ -519,11 +519,3 @@ export function toMcpTools(): McpTool[] {
 		readOnly: !t.mutates && !t.writesFiles && t.name !== "drawio_code_links",
 	}));
 }
-
-export function getToolSchema(name: string): ToolSchema {
-	const s = TOOL_SCHEMAS.find((t) => t.name === name);
-	if (!s) {
-		throw new Error(`Unknown tool ${name}`);
-	}
-	return s;
-}

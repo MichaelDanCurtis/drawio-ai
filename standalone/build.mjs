@@ -3,6 +3,7 @@
 // (read-only); `vscode` resolves to a small shim (src/main/vscode-shim.ts).
 import { build } from "esbuild";
 import { copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { createRequire } from "module";
 import { basename, dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
 import vm from "vm";
@@ -57,6 +58,20 @@ const mithrilDefaultImport = {
 	},
 };
 
+/**
+ * The AI SDKs, each in a file of its own beside main.js (sdk-anthropic.js, sdk-openai.js): main.js
+ * names that file where the code asks for the package (src/main/api/sdks.ts, only when an API key is
+ * used), so the SDKs are neither compiled nor run at start.
+ */
+const SDKS = { "@anthropic-ai/sdk": "sdk-anthropic", openai: "sdk-openai" };
+const sdksBeside = {
+	name: "sdks-beside",
+	setup(b) {
+		b.onResolve({ filter: /^(@anthropic-ai\/sdk|openai)$/ }, (args) => ({ path: `./${SDKS[args.path]}.js`, external: true }));
+	},
+};
+const requireHere = createRequire(join(here, "package.json"));
+
 const jobs = [
 	{
 		...common,
@@ -66,8 +81,19 @@ const jobs = [
 		format: "cjs",
 		// Database drivers load optional native add-ons at runtime: keep them out of the bundle.
 		external: ["electron", "pg", "pg-native", "mysql2", "mssql", "tedious", "oracledb", "mongodb"],
-		alias: { vscode: join(here, "src/main/vscode-shim.ts") },
+		// (js-yaml once: the shared code in ../src would otherwise find the repository root's copy, and bundle it a second time)
+		alias: { vscode: join(here, "src/main/vscode-shim.ts"), "js-yaml": dirname(requireHere.resolve("js-yaml/package.json")) },
+		plugins: [sdksBeside],
 		loader: { ".html": "text" },
+	},
+	{
+		// (the packages' own CommonJS entries: each file's exports are the package's, as `require` gives them)
+		...common,
+		entryPoints: Object.fromEntries(Object.entries(SDKS).map(([pkg, file]) => [file, requireHere.resolve(pkg)])),
+		outdir: out,
+		platform: "node",
+		format: "cjs",
+		sourcemap: false,
 	},
 	{
 		...common,

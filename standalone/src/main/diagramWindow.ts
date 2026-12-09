@@ -2,7 +2,7 @@ import { DrawioStorage } from "./drawioStorage";
 import type { AppMenuNode } from "./appMenu";
 import { editorBackground, lookQuery } from "./look";
 import { cleanShapeSets, type ShapeSetGroup } from "./shapeSets";
-import { app, BaseWindow, dialog, ipcMain, nativeTheme, shell, WebContentsView } from "electron";
+import { app, BaseWindow, dialog, ipcMain, shell, WebContentsView } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import { CustomizedDrawioClient } from "../../../src/DrawioClient/CustomizedDrawioClient";
@@ -430,12 +430,10 @@ export class DiagramWindow implements DocumentWindow {
 
 	private async start(server: StaticServer): Promise<void> {
 		await this.mcp.start();
-		const dark = nativeTheme.shouldUseDarkColors;
 		this.win.show();
 		this.editorView.webContents.focus();
 		void this.editorView.webContents.loadURL(`${server.editorUrl(this.id, { dark: "auto", localStorage: () => (this.storageSeen = storage.snapshot()) })}?icons=${settings().appearance.iconStyle}&toolbar=${settings().appearance.toolbar}&matrix=${settings().appearance.matrix}&${lookQuery()}`);
 		void this.chatView.webContents.loadURL(`${server.base}/chat.html`);
-		void dark;
 	}
 
 	/** What DiagramToolbox calls a DrawioEditor: the client and the document's URI. */
@@ -1110,6 +1108,7 @@ export class DiagramWindow implements DocumentWindow {
 		this.chat.dispose();
 		this.mcp.dispose();
 		this.client.dispose();
+		this.server.forgetPage(this.id);
 		DiagramWindow.all.delete(this);
 		if (DiagramWindow.lastFocused === this) DiagramWindow.lastFocused = undefined;
 		for (const [k, v] of DiagramWindow.byEditor) if (v === this) DiagramWindow.byEditor.delete(k);
