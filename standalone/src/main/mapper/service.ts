@@ -44,12 +44,17 @@ export class MapperService {
 
 	// ----- records -----
 
-	/** Whether the diagram's folder keeps any map records at all. */
+	/**
+	 * Whether the diagram's folder may keep map records: false only where it is known to keep none
+	 * (no folder for them, or none in it). A folder that cannot be listed may still hold records
+	 * that can be read by name, so it counts as keeping some.
+	 */
 	private keepsRecords(): boolean {
 		try {
 			return fs.readdirSync(mapsDir(this.cwd)).some((n) => n.endsWith(".json"));
-		} catch {
-			return false;
+		} catch (e) {
+			const code = (e as NodeJS.ErrnoException).code;
+			return code !== "ENOENT" && code !== "ENOTDIR";
 		}
 	}
 
