@@ -112,3 +112,46 @@ test("an agent not started yet shows the models it listed last time anew when th
 	c.catalogChanged();
 	assert.equal(posted, 1, "running: its picker lists what the agent says");
 });
+
+test("the page is sent the transcript only when it is not the one it has, and the end of a request settles its tools without drawing the chat again", async () => {
+	const c = chat();
+	delete c.postState;
+	const sent = [];
+	Object.assign(c, {
+		view: { isDestroyed: () => false, send: (_channel, msg) => sent.push(msg) },
+		host: { client: () => undefined, fileName: () => "a.drawio" },
+		mcp: { noun: "diagram" },
+		transcript: [{ kind: "user", text: "hi" }],
+		version: -1, // (one the module's counter never gives: the chat's own, as its constructor would set it)
+		waiting: [],
+		prestart: () => undefined,
+	});
+	const states = () => sent.filter((m) => m.type === "state");
+	c.postState();
+	c.postState();
+	c.push({ kind: "note", text: "a note" });
+	c.postState();
+	assert.deepEqual(states().map((m) => !!m.state.transcript), [true, false, false], "a selection change does not carry the chat");
+	assert.equal(new Set(states().map((m) => m.state.transcriptVersion)).size, 1);
+	c.postState(true);
+	assert.equal(states()[3].state.transcript.length, 2, "a chat drawn anew carries it");
+	assert.notEqual(states()[3].state.transcriptVersion, states()[2].state.transcriptVersion);
+	// a page that loads again gets the whole of it
+	void c.onMessage({ type: "ready" });
+	c.postState();
+	assert.ok(states()[4].state.transcript, "a page that has just loaded is sent the transcript");
+
+	// the end of a request: its tool calls still running are settled, and the chat is not drawn again
+	sent.length = 0;
+	const version = c.version;
+	c.transcript.push({ kind: "tool", id: "t1", summary: "Read the diagram", status: "running" }, { kind: "tool", id: "t2", summary: "Done", status: "ok" });
+	Object.assign(c, { busy: false, host: { ...c.host, client: () => ({ currentSelection: [], aiSetStatus: () => undefined }), ready: () => true } });
+	c.session = { info: { sessionId: "s", agentName: "Stand-in", authMethods: [], images: false }, label: "Stand-in", prompt: async () => "end_turn" };
+	c.ensureSession = async () => c.session;
+	c.mcp.describeContext = () => "";
+	c.mcp.firstPromptNote = () => "";
+	await c.send("again");
+	assert.equal(c.version, version, "the chat is not drawn again");
+	assert.deepEqual(sent.filter((m) => m.type === "tool"), [{ type: "tool", id: "t1", summary: "Read the diagram", status: "ok" }]);
+	assert.ok(states().every((m) => !m.state.transcript), "and no state message carries it");
+});

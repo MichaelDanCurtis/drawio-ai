@@ -168,6 +168,8 @@ const CHAT_PROBE = `(() => {
 	});
 	const html = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
 	Object.defineProperty(Element.prototype, "innerHTML", { configurable: true, get: html.get, set(v) { p.html += String(v).length; html.set.call(this, v); } });
+	const adjacent = Element.prototype.insertAdjacentHTML;
+	Element.prototype.insertAdjacentHTML = function (where, v) { p.html += String(v).length; return adjacent.call(this, where, v); };
 	return true;
 })()`;
 const CHAT_TAKE = `(() => { const p = window.__chat; const out = { byType: p.byType, html: p.html }; p.byType = {}; p.html = 0; return out; })()`;
@@ -324,6 +326,40 @@ export async function runChatRender(server: StaticServer, log: (k: string, v: un
 		const selections = await chat.executeJavaScript(CHAT_TAKE);
 		log("chatStates", { states: selections.byType.state, kbEach: round(bytes / 1024), mainMsEach: round(stateMs / 30, 2), pageBusyMsEach: per(states, 30) });
 		busy.stop();
+
+		// ----- a request stopped while the agent waits to be allowed something: the chat shows what drawing it again shows -----
+		const auto = c.autoApprove;
+		c.autoApprove = false;
+		try {
+			c.session = {
+				...standIn,
+				prompt: async () => {
+					say({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Let me change the page.\n\nFirst the" } });
+					say({ sessionUpdate: "tool_call", toolCallId: "ask-a", title: "Edit the diagram", status: "in_progress" });
+					const asked = await c.requestPermission(
+						{ sessionId: "e2e-render", toolCall: { toolCallId: "ask-a", title: "drawio_apply_edits", rawInput: { operations: 2 } }, options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Reject", kind: "reject_once" }] },
+						new AbortController().signal
+					);
+					return asked.outcome === "cancelled" ? "cancelled" : "end_turn";
+				},
+			};
+			const asking = c.send("Change it");
+			await pause(800);
+			c.stop();
+			await asking;
+			await pause(1000);
+			const stopped: string = await chat.executeJavaScript(MESSAGES_HTML);
+			c.postState(true);
+			await pause(1000);
+			const stoppedAgain: string = await chat.executeJavaScript(MESSAGES_HTML);
+			log("chatStopped", { sameAsRedrawn: stopped === stoppedAgain, cards: (stopped.match(/class="[^"]*perm/g) ?? []).length });
+			if (stopped !== stoppedAgain) {
+				const at = [...stopped].findIndex((ch, i) => ch !== stoppedAgain[i]);
+				throw new Error(`A stopped request leaves the chat other than it is drawn again, from character ${at}: ${JSON.stringify(stopped.slice(Math.max(0, at - 80), at + 80))} vs ${JSON.stringify(stoppedAgain.slice(Math.max(0, at - 80), at + 80))}`);
+			}
+		} finally {
+			c.autoApprove = auto;
+		}
 	} finally {
 		c.session = undefined;
 		w.chat.dispose();

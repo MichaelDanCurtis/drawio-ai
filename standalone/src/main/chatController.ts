@@ -129,6 +129,8 @@ export class ChatController {
 	private view: WebContents | undefined;
 	private transcript: TranscriptItem[] = [];
 	private version = ++versionCounter;
+	/** The transcript the page has (its version): a state message carries the transcript only when it is not that one. */
+	private shownVersion: number | undefined;
 	private session: ChatSession | undefined;
 	private starting: Promise<ChatSession | undefined> | undefined;
 	/** `starting` while it only waits for what an agent is started after (see ensureSession), before the agent is. */
@@ -214,6 +216,7 @@ export class ChatController {
 
 	public attach(view: WebContents): void {
 		this.view = view;
+		this.shownVersion = undefined;
 	}
 
 	// ----- messages from the panel -----
@@ -221,6 +224,8 @@ export class ChatController {
 	public async onMessage(msg: any): Promise<void> {
 		switch (msg?.type) {
 			case "ready":
+				// (a page that has just loaded has no transcript yet)
+				this.shownVersion = undefined;
 				// (an API key's chat needs nothing from the login shell's environment: it is shown and
 				// started at once, its list without the agents until that environment is known)
 				if (this.api() && !agentEnvKnown()) {
@@ -774,11 +779,16 @@ export class ChatController {
 			error = String(e?.message ?? e);
 			say({ kind: "error", text: error, action: e instanceof ApiSetupError ? this.errorAction(e) : this.session ? undefined : { title: "Restart Agent", command: "drawai.retry" } });
 		} finally {
-			for (const t of this.transcript) if (t.kind === "tool" && t.status === "running") t.status = stop === "end_turn" ? "ok" : "error";
+			// (the tool calls the end of the request settles: the page has every other part of it already)
+			for (const t of this.transcript) {
+				if (t.kind !== "tool" || t.status !== "running") continue;
+				t.status = stop === "end_turn" ? "ok" : "error";
+				this.post({ type: "tool", id: t.id, summary: t.summary, status: t.status });
+			}
 			client.aiSetStatus(false);
 			this.setBusy(false);
 			const next = this.waiting.splice(0);
-			this.postState(true);
+			this.postState();
 			this.onTurnEnd?.(stop, error);
 			// (a request that was stopped can still come back as ended, when the two crossed: it counts as stopped)
 			const finished = !this.turnCancelled && !this.closed && (stop === "end_turn" || stop === "max_tokens" || stop === "max_turn_requests");
@@ -1071,7 +1081,7 @@ export class ChatController {
 				pageFindings: this.host.pageMaps?.().findings ?? 0,
 				lassoActive: this.lassoActive,
 				busy: this.busy,
-				transcript: this.transcript,
+				transcript: this.version === this.shownVersion ? undefined : this.transcript,
 				transcriptVersion: this.version,
 				providers,
 				providerId: this.agentId,
@@ -1102,6 +1112,7 @@ export class ChatController {
 				chatSide: settings().chat.side,
 			},
 		});
+		this.shownVersion = this.version;
 	}
 }
 
