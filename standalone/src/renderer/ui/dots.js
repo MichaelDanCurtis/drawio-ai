@@ -17,10 +17,9 @@
  * Motion budget: at most ~30 frames a second, only while the canvas is on
  * screen, the tab is visible and its window is the one in front (behind other
  * windows it stands still where it was, see watchFront); with
- * prefers-reduced-motion it draws one still frame and never moves. Between
- * two frames it waits with a timer, not by asking for every frame the display
- * shows. Each frame is one pass over the dots and at most 16 fills (8 opacity
- * steps x 2 colours), whatever the dot count.
+ * prefers-reduced-motion it draws one still frame and never moves. Each frame
+ * is one pass over the dots and at most 16 fills (8 opacity steps x 2
+ * colours), whatever the dot count.
  */
 
 /** @typedef {{ grid: number, dot: number, glyph: string, align: "start"|"center"|"end",
@@ -39,8 +38,6 @@ export const DEFAULTS = {
 };
 
 const FRAME_MS = 33;
-/** How long before a frame is due the wait for it ends, so the display's next frame is the one it is drawn in (less than the 8 ms between frames at 120 Hz). */
-export const FRAME_LEAD = 6;
 const STEPS = 8;
 const RIPPLE_LIFE = 2400;
 const RIPPLE_SPEED = 0.32; // px per ms
@@ -76,20 +73,6 @@ export function watchFront(win, onChange) {
   const mo = new MutationObserver(read);
   mo.observe(root, { attributes: true, attributeFilter: ["data-window"] });
   return () => mo.disconnect();
-}
-
-/**
- * The next frame of a loop that wants one every `FRAME_MS` and last drew at `last`: a timer waits out
- * the display's frames until shortly before it is due, then the frame is asked for. Returns the
- * timer's id, or 0 when the frame was asked for at once (`ask`).
- */
-export function frameAfter(win, last, t, ask) {
-  const wait = last + FRAME_MS - FRAME_LEAD - t;
-  if (wait <= 0) {
-    ask();
-    return 0;
-  }
-  return win.setTimeout(ask, wait);
 }
 
 /** A deterministic 0..1 hash, so the field looks the same on every load. */
@@ -169,7 +152,6 @@ export class DotEngine {
     this.ripples = [];
     this.pointer = null;
     this.raf = 0;
-    this.timer = 0; // waiting for the next frame to be due
     this.last = 0;
     this.visible = true;
     this.onScreen = true;
@@ -338,8 +320,8 @@ export class DotEngine {
   }
 
   wake() {
-    if (this.raf || this.timer || !this.visible || !this.onScreen || this.w === 0 || this.h === 0) {
-      if ((this.raf || this.timer) && (!this.visible || !this.onScreen)) this.stop();
+    if (this.raf || !this.visible || !this.onScreen || this.w === 0 || this.h === 0) {
+      if (this.raf && (!this.visible || !this.onScreen)) this.stop();
       return;
     }
     this.raf = this.win.requestAnimationFrame(this.tick);
@@ -353,19 +335,13 @@ export class DotEngine {
       this.last = t;
       this.draw(this.still ? 0 : this.now());
     }
-    if (this.front && this.busy(this.now()) && !this.raf && !this.timer) {
-      this.timer = frameAfter(this.win, this.last, t, () => {
-        this.timer = 0;
-        this.raf = this.win.requestAnimationFrame(this.tick);
-      });
-    }
+    // (one loop only: something that woke it during this frame has asked for the next one already)
+    if (this.front && this.busy(this.now()) && !this.raf) this.raf = this.win.requestAnimationFrame(this.tick);
   }
 
   stop() {
     if (this.raf) this.win.cancelAnimationFrame(this.raf);
-    if (this.timer) this.win.clearTimeout(this.timer);
     this.raf = 0;
-    this.timer = 0;
   }
 
   /** One frame at time `t` (ms). */
@@ -443,7 +419,7 @@ export class DotEngine {
   stats() {
     let g = 0;
     for (const m of this.mask) g += m;
-    return { dots: this.xs.length, glyph: g, running: this.raf !== 0 || this.timer !== 0 };
+    return { dots: this.xs.length, glyph: g, running: this.raf !== 0 };
   }
 }
 

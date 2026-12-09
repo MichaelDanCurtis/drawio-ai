@@ -1,6 +1,7 @@
 // The dot animations' frames (ui/dots.js, ui/dot-object.js), on a display the test runs: they draw
-// about 30 frames a second without asking for every frame the display shows, and in a window behind
-// others they stand still where they were and go on from there once in front again.
+// about 30 frames a second from one loop each (never more than one frame asked for at a time, however
+// often the chat's object changes shape), and in a window behind others they stand still where they
+// were and go on from there once in front again.
 // Run from standalone/: node --test test/dots-frames.test.js
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -60,7 +61,7 @@ function times(engine) {
 }
 
 for (const hz of [60, 120]) {
-	test(`the dot field at ${hz} Hz: about 30 frames a second, without asking for the frames between them`, async () => {
+	test(`the dot field at ${hz} Hz: about 30 frames a second, from one loop`, async () => {
 		const { DotEngine } = await import("../src/renderer/ui/dots.js");
 		const win = fakeWindow(hz);
 		const { canvas, ctx, counts } = fakeCanvas();
@@ -71,8 +72,8 @@ for (const hz of [60, 120]) {
 		win.run(3000);
 		const draws = counts.draws - d0, asked = win.asked - a0;
 		assert.ok(draws >= 87 && draws <= 91, `${draws} frames drawn in 3 s`);
-		// (at most one frame asked for that comes too early, when the display's frames do not fall on the budget's)
-		assert.ok(asked <= draws * (hz > 60 ? 2 : 1) + 2, `${asked} frames asked for, for ${draws} drawn`);
+		// (one loop: at most one frame asked for each frame the display shows)
+		assert.ok(asked <= hz * 3 + 2, `${asked} frames asked for in 3 s at ${hz} Hz`);
 		assert.equal(e.stats().running, true);
 		e.stop();
 		assert.equal(e.stats().running, false);
@@ -115,7 +116,7 @@ test("the dot field behind other windows: stands still where it was, draws again
 	assert.ok(resumed[0] - last < 70, "its clock did not run on while it was behind");
 });
 
-test("the chat's dot object: turns in at the display's rate, then morphs at about 30 frames a second, and stands still behind other windows", async () => {
+test("the chat's dot object: turns in at the display's rate, then morphs at about 30 frames a second from one loop, and stands still behind other windows", async () => {
 	const { DotObject } = await import("../src/renderer/ui/dot-object.js");
 	const win = fakeWindow(120);
 	const { canvas, ctx, counts } = fakeCanvas();
@@ -128,7 +129,7 @@ test("the chat's dot object: turns in at the display's rate, then morphs at abou
 	win.run(3000);
 	const draws = counts.draws - d0, asked = win.asked - a0;
 	assert.ok(draws >= 87 && draws <= 91, `${draws} frames drawn in 3 s once it has turned in`);
-	assert.ok(asked <= draws * 2 + 2, `${asked} frames asked for, for ${draws} drawn`);
+	assert.ok(asked <= 120 * 3 + 2, `${asked} frames asked for in 3 s at 120 Hz`);
 	const shapes = new Set();
 	const watch = () => shapes.add(canvas.dataset.shape);
 	for (let i = 0; i < 20; i++) (win.run(100), watch());
@@ -163,8 +164,8 @@ test("the chat's dot object keeps one frame loop however many times it changes s
 	win.run(3000);
 	const draws = counts.draws - d0, asked = win.asked - a0;
 	assert.ok(draws >= 87 && draws <= 91, `${draws} frames drawn in 3 s`);
-	// (each change of shape asks for its first frame at once: a few more than are drawn, not a loop more each time)
-	assert.ok(asked <= draws * 1.2, `after a minute it asks for ${asked} frames to draw ${draws}`);
+	// (a loop more at each change of shape would ask for some 85 frames more at every frame of the display by now)
+	assert.ok(asked <= 60 * 3 + 2, `after a minute it asks for ${asked} frames in 3 s at 60 Hz`);
 	o.stop();
 	assert.equal(win.waiting(), 0, "and stopping it stops all of it");
 });

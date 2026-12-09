@@ -27,10 +27,9 @@
  * OmniDraw's addition: `morph: ["planes", "bust", "tetrahedron", …]` makes the
  * object a shape-shifter. It holds each shape for a few seconds, then every dot
  * travels to its place in the next one (staggered, with a little swirl), and it
- * sways slowly so each shape reads as 3D. At most ~30 frames a second, with a
- * timer waiting out the time between two of them.
+ * sways slowly so each shape reads as 3D. At most ~30 frames a second.
  */
-import { frameAfter, watchFront } from "./dots.js";
+import { watchFront } from "./dots.js";
 
 const STEPS = 8;
 const TAU = Math.PI * 2;
@@ -426,7 +425,6 @@ export class DotObject {
     this.w = this.h = 0;
     this.dpr = 1;
     this.raf = 0;
-    this.timer = 0; // waiting for the next frame to be due
     this.last = 0;
     this.visible = true;
     this.onScreen = true;
@@ -578,8 +576,8 @@ export class DotObject {
   }
 
   wake() {
-    if (this.raf || this.timer || !this.visible || !this.onScreen || !this.w || !this.h) {
-      if ((this.raf || this.timer) && (!this.visible || !this.onScreen)) this.stop();
+    if (this.raf || !this.visible || !this.onScreen || !this.w || !this.h) {
+      if (this.raf && (!this.visible || !this.onScreen)) this.stop();
       return;
     }
     this.raf = this.win.requestAnimationFrame(this.tick);
@@ -587,21 +585,12 @@ export class DotObject {
 
   stop() {
     if (this.raf) this.win.cancelAnimationFrame(this.raf);
-    if (this.timer) this.win.clearTimeout(this.timer);
     this.raf = 0;
-    this.timer = 0;
   }
 
-  /** The next frame: straight away while it turns in or leans, and once it has settled, when the next is due (see frameAfter). */
-  next(t, settled) {
-    // (one loop only: a morph that began in this frame has asked for the next one already, see morphTo)
-    if (this.raf || this.timer) return;
-    const ask = () => {
-      this.timer = 0;
-      this.raf = this.win.requestAnimationFrame(this.tick);
-    };
-    if (settled && this.last) this.timer = frameAfter(this.win, this.last, t, ask);
-    else ask();
+  /** Asks for the next frame, unless it has been asked for already: one loop only (a morph that began in this frame woke it, see morphTo). */
+  next() {
+    if (!this.raf) this.raf = this.win.requestAnimationFrame(this.tick);
   }
 
   tick(t) {
@@ -610,7 +599,7 @@ export class DotObject {
     // a shape-shifter keeps to the dot field's budget (~30 frames a second) once it has turned in
     const settled = this.live && this.now() - this.born > ENTER_MS + 200;
     // (behind other windows it draws only when asked to, e.g. after a resize: the same frame again)
-    if (this.front && settled && this.last && t - this.last < FRAME_MS) return this.next(t, settled);
+    if (this.front && settled && this.last && t - this.last < FRAME_MS) return this.next();
     const dt = this.front ? Math.min(64, t - (this.last || t)) : 0;
     this.last = t;
     const k = 1 - Math.exp(-dt / 120); // lean settles in ~360 ms
@@ -619,7 +608,7 @@ export class DotObject {
     const now = this.now();
     this.advance(now);
     this.draw(now);
-    if (this.front && this.busy(now)) this.next(t, settled);
+    if (this.front && this.busy(now)) this.next();
     else this.last = 0;
   }
 
