@@ -12,7 +12,7 @@ import { SettingsWindow } from "./settingsWindow";
 import { dialog, Menu, screen } from "electron";
 import type { StaticServer } from "./staticServer";
 import { runExcalidraw } from "./e2eExcalidraw";
-import { runEditorWork } from "./e2eEditor";
+import { runEditorWork, runLivePointers } from "./e2eEditor";
 import { runHome } from "./e2eHome";
 import { runThemes } from "./e2eThemes";
 
@@ -803,6 +803,7 @@ async function runLive(w: DiagramWindow, server: StaticServer, config: E2eConfig
 	log("liveDrawnWhileStarting", { host: drawnEarly[0], guest: drawnEarly[1] });
 	if (!drawnEarly[0] || !drawnEarly[1]) throw new Error("What the host drew while sharing was starting was lost.");
 	log("liveTitles", [w.win.getTitle(), guest.win.getTitle()]);
+	await runLivePointers(w, guest, log);
 
 	// the host draws; the guest sees it
 	const made = await edit(w, [{ op: "addShape", tempId: "h1", label: "from the host", x: 40, y: 40, width: 140, height: 50 }]);
