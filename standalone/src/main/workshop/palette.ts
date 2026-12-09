@@ -1,4 +1,4 @@
-import type { GalleryService, Insertable } from "./galleries";
+import { bestMatches, type GalleryService, type Insertable } from "./galleries";
 import type { GalleryItem } from "./sources";
 import { DEFAULT_GALLERIES, type GalleryConfig } from "./types";
 
@@ -42,11 +42,11 @@ export async function paletteItems(s: GalleryService, g: GalleryConfig, max = 36
 	if (memo && memo.items === items) return memo.picked.slice(0, max);
 	const picked: GalleryItem[] = [];
 	const seen = new Set<string>();
-	for (const w of words) {
-		const [hit] = await s.search([g], w, { galleryId: g.id, limit: 1 });
-		if (hit && !seen.has(hit.item.id)) {
-			seen.add(hit.item.id);
-			picked.push(hit.item);
+	// (the first hit a search for each word would give)
+	for (const hit of bestMatches(items, words)) {
+		if (hit && !seen.has(hit.id)) {
+			seen.add(hit.id);
+			picked.push(hit);
 		}
 		if (picked.length >= max) break;
 	}
