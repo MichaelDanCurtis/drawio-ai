@@ -398,6 +398,7 @@ export async function runHome(server: StaticServer, config: E2eConfig, log: (k: 
 		clearInterval(watch);
 		log("homeLargePicture", { madeBytes: made?.length, made: image?.getSize(), cardBytes: card?.length, ms: Date.now() - t0, longestStallMs: Math.round(longest) });
 		expect(card && card.length > 0, "a large drawing's card has a picture");
+		fs.writeFileSync(path.join(config.out, "home-large-card.png"), card);
 		bw.win.close();
 		await until("the large drawing's window to close", () => bw.win.isDestroyed());
 	}
