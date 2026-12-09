@@ -1593,6 +1593,10 @@ async function runPolish(w: DiagramWindow, server: StaticServer, config: E2eConf
 		await wait("the chat to toggle", async () => (w as any).dock.visible !== chatBefore);
 		const closedAfterPick: boolean = await ed.executeJavaScript(`!document.querySelector(".omni-appmenu, .omni-appmenu-panel")`);
 		w.toggleChat();
+		// (the chat coming back takes the keyboard and narrows the editor, and the bar closes on either: the
+		// editor is let see both before the logo is clicked, or the click can land first and the bar close under it)
+		if ((w as any).dock.visible) await wait("the editor to give the keyboard to the chat", async () => !(await ed.executeJavaScript(`document.hasFocus()`)));
+		await ed.executeJavaScript(`Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 1000))]).then(() => true)`);
 		// Escape closes it again
 		await ed.executeJavaScript(`document.querySelector(".drawai-mark").click()`);
 		await wait("the logo's menu again", () => ed.executeJavaScript(`!!document.querySelector(".omni-appmenu button")`));
