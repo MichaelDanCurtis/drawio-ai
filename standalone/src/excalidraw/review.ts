@@ -42,9 +42,29 @@ export function contentKey(el: El): string {
 	return JSON.stringify(keys.map((k) => [k, el[k]]));
 }
 
+/** The content key last worked out for an element, and the version of it that was. */
+const keys = new WeakMap<object, { version: number; nonce: number; key: string }>();
+
+/**
+ * An element's content key, worked out once for each version of it. Excalidraw changes an element
+ * in place, but gives it a new `version` and `versionNonce` each time (its reconciliation of two
+ * copies of a drawing takes two elements with the same two for the same element). One without
+ * both as numbers is worked out every time. (The review follows the drawing at every move of a
+ * drag: this is what keeps that from writing out every pending element four times a frame.)
+ */
+function keyOf(el: El): string {
+	const version = el.version, nonce = el.versionNonce;
+	if (typeof version !== "number" || typeof nonce !== "number") return contentKey(el);
+	const known = keys.get(el);
+	if (known && known.version === version && known.nonce === nonce) return known.key;
+	const key = contentKey(el);
+	keys.set(el, { version, nonce, key });
+	return key;
+}
+
 const exists = (el: El | undefined | null): el is El => !!el && !el.isDeleted;
 /** What an element is, there or not, as one string. */
-const stateOf = (el: El | undefined | null): string => (exists(el) ? contentKey(el) : "");
+const stateOf = (el: El | undefined | null): string => (exists(el) ? keyOf(el) : "");
 
 /** Whether two states of an element differ in more than what is attached to it. */
 export function differs(a: El | undefined | null, b: El | undefined | null): boolean {

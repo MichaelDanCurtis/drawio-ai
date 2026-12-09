@@ -13,6 +13,7 @@ import { paths } from "./paths";
 import { documentKey } from "./shortcuts";
 import { onSettingsChanged, settings, type Settings } from "./settings";
 import type { StaticServer } from "./staticServer";
+import { tellFront } from "./windowFront";
 
 
 
@@ -140,6 +141,8 @@ export class ExcalidrawWindow implements DocumentWindow {
 		this.chatView = new WebContentsView({ webPreferences: prefs("preload-chat.js") });
 		this.win.contentView.addChildView(this.editorView);
 		this.win.contentView.addChildView(this.chatView);
+		// (the drawing's own page has no dots: only the chat hears whether the window is in front)
+		tellFront(this.win, [this.chatView.webContents]);
 		this.dock = new ChatDock(this.win, this.editorView, this.chatView, { changed: () => this.sendLook() });
 		const window = this;
 		/** The drawing's editor, as the chat sees it (what a diagram's draw.io client is for a diagram's chat). */
