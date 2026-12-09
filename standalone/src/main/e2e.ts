@@ -12,6 +12,7 @@ import { SettingsWindow } from "./settingsWindow";
 import { dialog, Menu, screen } from "electron";
 import type { StaticServer } from "./staticServer";
 import { runExcalidraw } from "./e2eExcalidraw";
+import { runEditorWork } from "./e2eEditor";
 import { runHome } from "./e2eHome";
 import { runThemes } from "./e2eThemes";
 
@@ -274,6 +275,7 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 				(dialog as any).showMessageBox = box;
 			}
 			if (asked.length) throw new Error(`The notes checks asked the person at the screen: ${asked.join(" | ")}`);
+			await runEditorWork(server, log);
 		}
 		const model2 = JSON.parse((await rpc("tools/call", { name: "drawio_get_diagram", arguments: {} })).result.content[0].text);
 		log("cellsAfter", model2.totalCells);
