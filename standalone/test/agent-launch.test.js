@@ -120,3 +120,40 @@ test("stopping an agent stops what its program started too", { skip: process.pla
 	if (left) process.kill(sleeper, "SIGKILL");
 	assert.equal(left, false, "what the agent's program started outlived the agent");
 });
+
+test("what an agent started that does not stop when asked is killed once the agent has ended", { skip: process.platform === "win32" && "process groups are POSIX" }, async () => {
+	// As above, with a sleep that ignores the request to stop (SIGTERM): the agent's program ends
+	// when asked, the sleep does not, and it is killed after the wait.
+	const dir = temp("group-stubborn");
+	const pidFile = path.join(dir, "sleep.pid");
+	const script = `(trap '' TERM; exec /bin/sleep 300) & echo $! > ${JSON.stringify(pidFile)}; exec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_AGENT)}`;
+	const session = new AcpAgentSession(fakeDef, { command: "/bin/sh", args: ["-c", script], env: process.env }, dir, undefined, {
+		onUpdate: () => undefined,
+		requestPermission: async () => ({ outcome: "cancelled" }),
+		onExit: () => undefined,
+	});
+	sessions.push(session);
+	await session.start();
+	const sleeper = Number(fs.readFileSync(pidFile, "utf8"));
+	const alive = (pid) => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	const wait = AcpAgentSession.killAfterMs;
+	AcpAgentSession.killAfterMs = 300;
+	try {
+		session.dispose();
+		await new Promise((r) => setTimeout(r, 150));
+		assert.ok(alive(sleeper), "the sleep ignores the request to stop");
+		for (let i = 0; i < 40 && alive(sleeper); i++) await new Promise((r) => setTimeout(r, 50));
+		const left = alive(sleeper);
+		if (left) process.kill(sleeper, "SIGKILL");
+		assert.equal(left, false, "what the agent started, and did not stop when asked, outlived the agent");
+	} finally {
+		AcpAgentSession.killAfterMs = wait;
+	}
+});

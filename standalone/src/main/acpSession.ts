@@ -59,6 +59,8 @@ export class AuthRequiredError extends Error {
  * diagram's folder and whose MCP servers include this window's OmniDraw tools.
  */
 export class AcpAgentSession implements ChatSession {
+	/** How long a stopped agent, and what it started, has to end before it is killed (tests shorten it). */
+	public static killAfterMs = 3000;
 	private child: ChildProcess | undefined;
 	private connection: acp.ClientConnection | undefined;
 	private stderr: string[] = [];
@@ -225,9 +227,19 @@ export class AcpAgentSession implements ChatSession {
 				// nothing of it is left
 			}
 		};
-		// (what it started may still be there after the program itself has ended)
 		stop("SIGTERM");
-		if (!this.exited) setTimeout(() => !this.exited && stop("SIGKILL"), 3000).unref();
+		// Whatever is left of it a while later is killed. On POSIX that is the group, which can outlive
+		// the program itself: something it started may not stop when asked, though the program did.
+		const left = () => {
+			if (process.platform === "win32" || !c.pid) return !this.exited;
+			try {
+				process.kill(-c.pid, 0);
+				return true;
+			} catch {
+				return false;
+			}
+		};
+		setTimeout(() => left() && stop("SIGKILL"), AcpAgentSession.killAfterMs).unref();
 	}
 
 	private stderrTail(): string {
