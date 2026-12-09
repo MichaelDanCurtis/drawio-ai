@@ -18,8 +18,8 @@ import {
 	serializeAsJSON,
 } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
-import type { AppState, ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import type { AppState, ExcalidrawImperativeAPI, ExcalidrawInitialDataState, ExcalidrawProps } from "@excalidraw/excalidraw/types";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { boxOf } from "../../excalidraw/geometry";
@@ -341,6 +341,9 @@ function Bar({ name, dirty, saved, look, review, working, onResolve }: { name: s
 	);
 }
 
+/** What the editor's own menu leaves out: the app has its own for each. */
+const UI_OPTIONS = { canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false, toggleTheme: false } } as const;
+
 function App({ doc, initial }: { doc: HostDocument; initial: ExcalidrawInitialDataState | null }) {
 	const [dark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)"));
 	// Light and dark follow the app's theme (Settings → Appearance), which the page sees as the system's.
@@ -422,57 +425,95 @@ function App({ doc, initial }: { doc: HostDocument; initial: ExcalidrawInitialDa
 		});
 	}, [report]);
 
+	// The editor's props stay the same objects from one render of the app to the next (the review's
+	// outlines render it at every move of the view): Excalidraw then does not render again for them.
+	const onApi = useCallback<NonNullable<ExcalidrawProps["excalidrawAPI"]>>((a) => {
+		api.current = a;
+		ai.current = new DrawingAi(
+			{ api: a as any, convert: convertToExcalidrawElements as any, exportToBlob, captureNow: CaptureUpdateAction.IMMEDIATELY, captureNever: CaptureUpdateAction.NEVER },
+			(pending, summary, changes) => {
+				reviewing.current = pending;
+				if (pending) {
+					const s = a.getAppState();
+					setView({ scrollX: s.scrollX, scrollY: s.scrollY, zoom: s.zoom.value });
+				}
+				setReview(pending ? { summary, changes } : undefined);
+				// (the app shows how many changes there are: it is told when that changes, not at every move of a changed element)
+				const told = JSON.stringify([pending, summary]);
+				if (told === toldReview.current) return;
+				toldReview.current = told;
+				host.post({ type: "review", pending, summary });
+			}
+		);
+		window.omnidrawExcalidraw = { api: a, ai: ai.current, edit, typingText, convertToExcalidrawElements, CaptureUpdateAction };
+	}, []);
+
+	const onChange = useCallback<NonNullable<ExcalidrawProps["onChange"]>>((elements, appState) => {
+		const stamp = stampOf(elements, appState);
+		if (savedStamp.current === undefined) {
+			// the first word from the editor: the drawing as it was loaded
+			savedStamp.current = stamp;
+			host.post({ type: "loaded", elements: elements.filter((e) => !e.isDeleted).length });
+		}
+		report(stamp);
+		// the agent's pending changes follow the drawing (one that is undone is no longer pending), and their outlines the view
+		// (asked only when an element changed: this runs for every move of the view, too)
+		if (ai.current?.reviewing) {
+			const version = hashElementsVersion(elements);
+			if (version !== sceneVersion.current) {
+				sceneVersion.current = version;
+				ai.current.sceneChanged();
+			}
+		}
+		if (reviewing.current) setView((v) => (v.scrollX === appState.scrollX && v.scrollY === appState.scrollY && v.zoom === appState.zoom.value ? v : { scrollX: appState.scrollX, scrollY: appState.scrollY, zoom: appState.zoom.value }));
+		// what is selected, for the chat (a request is about the selection when there is one)
+		const selected = Object.keys(appState.selectedElementIds).filter((id) => appState.selectedElementIds[id]).join(",");
+		if (selected !== selection.current) {
+			selection.current = selected;
+			host.post({ type: "selection", ids: ai.current?.selection() ?? [] });
+		}
+	}, [report]);
+
+	const menu = useMemo(
+		() => (
+			<MainMenu>
+				<MainMenu.Item icon={<Icon name="new" />} shortcut={key("⌥N")} onSelect={() => command("new")}>
+					New drawing
+				</MainMenu.Item>
+				<MainMenu.Item icon={<Icon name="open" />} shortcut={key("O")} onSelect={() => command("open")}>
+					Open…
+				</MainMenu.Item>
+				<MainMenu.Item icon={<Icon name="save" />} shortcut={key("S")} onSelect={() => command("save")}>
+					Save
+				</MainMenu.Item>
+				<MainMenu.Item icon={<Icon name="saveAs" />} shortcut={key("⇧S")} onSelect={() => command("saveAs")}>
+					Save as…
+				</MainMenu.Item>
+				<MainMenu.Item icon={<Icon name="picture" />} shortcut={key("⇧E")} onSelect={() => command("exportPng")}>
+					Export as PNG…
+				</MainMenu.Item>
+				<MainMenu.Item icon={<Icon name="picture" />} onSelect={() => command("exportSvg")}>
+					Export as SVG…
+				</MainMenu.Item>
+				<MainMenu.Separator />
+				<MainMenu.DefaultItems.SearchMenu />
+				<MainMenu.DefaultItems.Help />
+				<MainMenu.DefaultItems.ClearCanvas />
+				<MainMenu.Separator />
+				<MainMenu.DefaultItems.ChangeCanvasBackground />
+			</MainMenu>
+		),
+		[]
+	);
+
 	return (
 		<>
 			<Bar name={name} dirty={dirty} saved={saved} look={look} review={review} working={working} onResolve={(decision) => ai.current?.resolve(decision)} />
 			{review && <ReviewOverlay changes={review.changes} view={view} />}
 			<Excalidraw
-				excalidrawAPI={(a) => {
-					api.current = a;
-					ai.current = new DrawingAi(
-						{ api: a as any, convert: convertToExcalidrawElements as any, exportToBlob, captureNow: CaptureUpdateAction.IMMEDIATELY, captureNever: CaptureUpdateAction.NEVER },
-						(pending, summary, changes) => {
-							reviewing.current = pending;
-							if (pending) {
-								const s = a.getAppState();
-								setView({ scrollX: s.scrollX, scrollY: s.scrollY, zoom: s.zoom.value });
-							}
-							setReview(pending ? { summary, changes } : undefined);
-							// (the app shows how many changes there are: it is told when that changes, not at every move of a changed element)
-							const told = JSON.stringify([pending, summary]);
-							if (told === toldReview.current) return;
-							toldReview.current = told;
-							host.post({ type: "review", pending, summary });
-						}
-					);
-					window.omnidrawExcalidraw = { api: a, ai: ai.current, edit, typingText, convertToExcalidrawElements, CaptureUpdateAction };
-				}}
+				excalidrawAPI={onApi}
 				initialData={initial ? { ...initial, scrollToContent: true } : null}
-				onChange={(elements, appState) => {
-					const stamp = stampOf(elements, appState);
-					if (savedStamp.current === undefined) {
-						// the first word from the editor: the drawing as it was loaded
-						savedStamp.current = stamp;
-						host.post({ type: "loaded", elements: elements.filter((e) => !e.isDeleted).length });
-					}
-					report(stamp);
-					// the agent's pending changes follow the drawing (one that is undone is no longer pending), and their outlines the view
-					// (asked only when an element changed: this runs for every move of the view, too)
-					if (ai.current?.reviewing) {
-						const version = hashElementsVersion(elements);
-						if (version !== sceneVersion.current) {
-							sceneVersion.current = version;
-							ai.current.sceneChanged();
-						}
-					}
-					if (reviewing.current) setView((v) => (v.scrollX === appState.scrollX && v.scrollY === appState.scrollY && v.zoom === appState.zoom.value ? v : { scrollX: appState.scrollX, scrollY: appState.scrollY, zoom: appState.zoom.value }));
-					// what is selected, for the chat (a request is about the selection when there is one)
-					const selected = Object.keys(appState.selectedElementIds).filter((id) => appState.selectedElementIds[id]).join(",");
-					if (selected !== selection.current) {
-						selection.current = selected;
-						host.post({ type: "selection", ids: ai.current?.selection() ?? [] });
-					}
-				}}
+				onChange={onChange}
 				theme={theme}
 				name={name.replace(/(\.excalidraw)?\.(png|svg)$|\.excalidraw$/i, "")}
 				handleKeyboardGlobally
@@ -480,34 +521,9 @@ function App({ doc, initial }: { doc: HostDocument; initial: ExcalidrawInitialDa
 				// Excalidraw's own AI features (which call a service) are off
 				validateEmbeddable={false}
 				aiEnabled={false}
-				UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false, toggleTheme: false } }}
+				UIOptions={UI_OPTIONS}
 			>
-				<MainMenu>
-					<MainMenu.Item icon={<Icon name="new" />} shortcut={key("⌥N")} onSelect={() => command("new")}>
-						New drawing
-					</MainMenu.Item>
-					<MainMenu.Item icon={<Icon name="open" />} shortcut={key("O")} onSelect={() => command("open")}>
-						Open…
-					</MainMenu.Item>
-					<MainMenu.Item icon={<Icon name="save" />} shortcut={key("S")} onSelect={() => command("save")}>
-						Save
-					</MainMenu.Item>
-					<MainMenu.Item icon={<Icon name="saveAs" />} shortcut={key("⇧S")} onSelect={() => command("saveAs")}>
-						Save as…
-					</MainMenu.Item>
-					<MainMenu.Item icon={<Icon name="picture" />} shortcut={key("⇧E")} onSelect={() => command("exportPng")}>
-						Export as PNG…
-					</MainMenu.Item>
-					<MainMenu.Item icon={<Icon name="picture" />} onSelect={() => command("exportSvg")}>
-						Export as SVG…
-					</MainMenu.Item>
-					<MainMenu.Separator />
-					<MainMenu.DefaultItems.SearchMenu />
-					<MainMenu.DefaultItems.Help />
-					<MainMenu.DefaultItems.ClearCanvas />
-					<MainMenu.Separator />
-					<MainMenu.DefaultItems.ChangeCanvasBackground />
-				</MainMenu>
+				{menu}
 			</Excalidraw>
 		</>
 	);
