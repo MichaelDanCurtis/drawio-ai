@@ -206,3 +206,27 @@ test("a move: the map records go with the diagram, the current ones win, and non
 	fs.rmSync(a, { recursive: true, force: true });
 	fs.rmSync(b, { recursive: true, force: true });
 });
+
+test("the maps on a page are only looked for where the folder keeps map records", async () => {
+	const { MapperService } = require("../src/main/mapper/service");
+	const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "maps-page-"));
+	const r = store.createRecord({ recipe, input: {}, result: result() });
+	let reads = 0;
+	// (a page with one of the map's shapes on it)
+	const client = {
+		aiGetModel: async () => {
+			reads++;
+			return { page: { name: "Page-1" }, layers: [], cells: [{ id: "c1", kind: "vertex", geometry: { x: 0, y: 0, width: 10, height: 10 }, data: { mapId: r.id, mapperId: "db" } }] };
+		},
+	};
+	const service = new MapperService({ client, cwd: () => cwd, diagram: () => undefined, context: () => ({}) });
+	assert.deepEqual(await service.pageRecords(), []);
+	assert.equal(reads, 0, "no folder of records: the page is not read");
+	fs.mkdirSync(store.mapsDir(cwd), { recursive: true });
+	fs.writeFileSync(path.join(store.mapsDir(cwd), "notes.txt"), "");
+	assert.deepEqual(await service.pageRecords(), []);
+	assert.equal(reads, 0, "a folder with no records in it: neither");
+	store.saveRecord(cwd, r);
+	assert.deepEqual((await service.pageRecords()).map((x) => x.id), [r.id]);
+	assert.equal(reads, 1, "with a record, the page is read and its map found");
+});

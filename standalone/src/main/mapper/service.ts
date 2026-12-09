@@ -44,6 +44,15 @@ export class MapperService {
 
 	// ----- records -----
 
+	/** Whether the diagram's folder keeps any map records at all. */
+	private keepsRecords(): boolean {
+		try {
+			return fs.readdirSync(mapsDir(this.cwd)).some((n) => n.endsWith(".json"));
+		} catch {
+			return false;
+		}
+	}
+
 	/** This diagram's maps, newest first. */
 	public records(): MapRecord[] {
 		let names: string[] = [];
@@ -86,6 +95,9 @@ export class MapperService {
 
 	/** The maps drawn on the page shown in the editor. */
 	public async pageRecords(): Promise<MapRecord[]> {
+		// (where the folder keeps no map records, no map on the page has one: the page is not read in
+		// full for that, which the window's summary of its maps asks after every edit)
+		if (!this.keepsRecords()) return [];
 		const page = await mapsOnPage(this.host.client);
 		return [...page.maps.keys()].map((id) => loadRecord(this.cwd, id)).filter((r): r is MapRecord => !!r);
 	}
