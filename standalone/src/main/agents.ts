@@ -1,4 +1,4 @@
-import { spawnSync } from "child_process";
+import { execFile, spawnSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -135,43 +135,90 @@ function hasOauthAccount(file: string): boolean {
 // ----- environment -----
 
 let shellEnv: NodeJS.ProcessEnv | undefined;
+let shellEnvRead: Promise<NodeJS.ProcessEnv> | undefined;
+let inlineReads = 0;
 
-/**
- * The user's login-shell environment. Apps started from Finder/Dock get a bare
- * PATH, which would hide CLIs installed with npm, nvm, Homebrew or ~/.local/bin.
- */
-export function agentEnv(): NodeJS.ProcessEnv {
-	if (shellEnv) return shellEnv;
+const ENV_MARKER = "__DRAWAI_ENV__";
+
+/** The app's own environment, without what is Electron's. */
+function ownEnv(): NodeJS.ProcessEnv {
 	const base: NodeJS.ProcessEnv = { ...process.env };
 	for (const k of Object.keys(base)) {
 		if (k.startsWith("ELECTRON_") || k === "NODE_OPTIONS" || k === "ORIGINAL_XDG_CURRENT_DESKTOP") delete base[k];
 	}
-	if (process.platform !== "win32") {
-		const shell = process.env.SHELL || "/bin/zsh";
-		const marker = "__DRAWAI_ENV__";
-		const r = spawnSync(shell, ["-ilc", `printf '${marker}'; env -0; printf '${marker}'`], {
-			encoding: "utf8",
-			timeout: 8000,
-			env: { ...base, DRAWAI_RESOLVING_ENV: "1" },
-		});
-		const body = r.stdout?.split(marker)[1];
-		if (body) {
-			for (const pair of body.split("\0")) {
-				const i = pair.indexOf("=");
-				if (i > 0) {
-					const k = pair.slice(0, i);
-					if (k === "PATH" || !(k in base)) base[k] = pair.slice(i + 1);
-				}
+	delete base.DRAWAI_RESOLVING_ENV;
+	return base;
+}
+
+/** How the login shell is asked for its environment (printed between two markers). */
+function shellCommand(base: NodeJS.ProcessEnv): { shell: string; args: string[]; env: NodeJS.ProcessEnv } {
+	return { shell: process.env.SHELL || "/bin/zsh", args: ["-ilc", `printf '${ENV_MARKER}'; env -0; printf '${ENV_MARKER}'`], env: { ...base, DRAWAI_RESOLVING_ENV: "1" } };
+}
+
+/** `base` with what the login shell printed (its PATH, and what `base` lacks), and the usual install folders on PATH. */
+function withShellEnv(base: NodeJS.ProcessEnv, printed: string | undefined): NodeJS.ProcessEnv {
+	const body = printed?.split(ENV_MARKER)[1];
+	if (body) {
+		for (const pair of body.split("\0")) {
+			const i = pair.indexOf("=");
+			if (i > 0) {
+				const k = pair.slice(0, i);
+				if (k === "PATH" || !(k in base)) base[k] = pair.slice(i + 1);
 			}
 		}
-		const extra = [path.join(home, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"];
-		const parts = (base.PATH ?? "").split(path.delimiter).filter(Boolean);
-		for (const p of extra) if (!parts.includes(p)) parts.push(p);
-		base.PATH = parts.join(path.delimiter);
 	}
+	const extra = [path.join(home, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+	const parts = (base.PATH ?? "").split(path.delimiter).filter(Boolean);
+	for (const p of extra) if (!parts.includes(p)) parts.push(p);
+	base.PATH = parts.join(path.delimiter);
 	delete base.DRAWAI_RESOLVING_ENV;
-	shellEnv = base;
 	return base;
+}
+
+/** Whether the login shell's environment is known yet (agentEnv() then returns at once). */
+export function agentEnvKnown(): boolean {
+	return !!shellEnv;
+}
+
+/**
+ * The user's login-shell environment, read without holding up the app: main.ts starts the read at
+ * launch, and the chat waits for it before it looks for the agents. (A login shell can take a second
+ * or more to start: asked for and waited on in the main process, it froze every window meanwhile.)
+ */
+export function agentEnvReady(): Promise<NodeJS.ProcessEnv> {
+	if (shellEnv) return Promise.resolve(shellEnv);
+	if (!shellEnvRead) {
+		const base = ownEnv();
+		if (process.platform === "win32") return Promise.resolve((shellEnv = base));
+		const { shell, args, env } = shellCommand(base);
+		shellEnvRead = new Promise((resolve) => {
+			// (a shell that fails or takes too long still leaves the app's own environment, with the usual install folders)
+			const child = execFile(shell, args, { encoding: "utf8", timeout: 8000, env }, (_e, stdout) => resolve((shellEnv ??= withShellEnv(base, stdout))));
+			// (nothing to read: a profile that reads its input gets to the end of it at once, as with spawnSync)
+			child.stdin?.end();
+		});
+	}
+	return shellEnvRead;
+}
+
+/**
+ * The user's login-shell environment. Apps started from Finder/Dock get a bare
+ * PATH, which would hide CLIs installed with npm, nvm, Homebrew or ~/.local/bin.
+ * Asked for before the read started at launch has finished, it is read here and now.
+ */
+export function agentEnv(): NodeJS.ProcessEnv {
+	if (shellEnv) return shellEnv;
+	const base = ownEnv();
+	if (process.platform === "win32") return (shellEnv = base);
+	const { shell, args, env } = shellCommand(base);
+	inlineReads++;
+	const r = spawnSync(shell, args, { encoding: "utf8", timeout: 8000, env });
+	return (shellEnv = withShellEnv(base, r.stdout));
+}
+
+/** How many times the login shell was read here and now, holding up the app (the end-to-end run checks it). */
+export function agentEnvInlineReads(): number {
+	return inlineReads;
 }
 
 export function which(cmd: string, env = agentEnv()): string | undefined {

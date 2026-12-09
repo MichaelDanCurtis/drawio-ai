@@ -231,8 +231,8 @@ export class ExcalidrawWindow implements DocumentWindow {
 		if (this.win.isDestroyed()) return;
 		if ("chat" in patch || "chatWidth" in patch) this.dock.layout();
 		if ("appearance" in patch || "chat" in patch) this.sendLook();
-		// (a catalog-only change is a chat recording what its agent offers: nothing to redraw, unless
-		// this chat is answered through an API key, whose models are the ones the provider listed)
+		// (a catalog-only change is a chat recording what its agent offers: the chat redraws only where
+		// its picker lists those models, that is, an API key's chat or an agent not started yet)
 		if ("models" in patch || "agents" in patch || "appearance" in patch || "chat" in patch) this.chat.settingsChanged("agents" in patch);
 		else if ("modelCatalog" in patch) this.chat.catalogChanged();
 	}

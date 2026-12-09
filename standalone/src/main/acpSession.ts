@@ -59,6 +59,8 @@ export class AuthRequiredError extends Error {
  * diagram's folder and whose MCP servers include this window's OmniDraw tools.
  */
 export class AcpAgentSession implements ChatSession {
+	/** How long a stopped agent, and what it started, has to end before it is killed (tests shorten it). */
+	public static killAfterMs = 3000;
 	private child: ChildProcess | undefined;
 	private connection: acp.ClientConnection | undefined;
 	private stderr: string[] = [];
@@ -85,6 +87,10 @@ export class AcpAgentSession implements ChatSession {
 			cwd: startFolder(this.launch, this.cwd),
 			env: this.launch.env,
 			stdio: ["pipe", "pipe", "pipe"],
+			// In a process group of its own, which dispose() stops as a whole: a package runner (npx) starts
+			// the adapter, and the adapter starts the agent's own program, which outlives a stop that reaches
+			// only the first of them unless the adapter stops it itself.
+			detached: process.platform !== "win32",
 		});
 		this.child = child;
 		child.stderr!.setEncoding("utf8");
@@ -210,11 +216,30 @@ export class AcpAgentSession implements ChatSession {
 
 	public dispose(): void {
 		this.connection?.close();
-		if (this.child && !this.exited) {
-			this.child.kill("SIGTERM");
-			const c = this.child;
-			setTimeout(() => !this.exited && c.kill("SIGKILL"), 3000).unref();
-		}
+		const c = this.child;
+		if (!c) return;
+		const stop = (signal: NodeJS.Signals) => {
+			try {
+				// (the group the agent was started in, with what it started; on Windows, the program itself)
+				if (process.platform !== "win32" && c.pid) process.kill(-c.pid, signal);
+				else c.kill(signal);
+			} catch {
+				// nothing of it is left
+			}
+		};
+		stop("SIGTERM");
+		// Whatever is left of it a while later is killed. On POSIX that is the group, which can outlive
+		// the program itself: something it started may not stop when asked, though the program did.
+		const left = () => {
+			if (process.platform === "win32" || !c.pid) return !this.exited;
+			try {
+				process.kill(-c.pid, 0);
+				return true;
+			} catch {
+				return false;
+			}
+		};
+		setTimeout(() => left() && stop("SIGKILL"), AcpAgentSession.killAfterMs).unref();
 	}
 
 	private stderrTail(): string {

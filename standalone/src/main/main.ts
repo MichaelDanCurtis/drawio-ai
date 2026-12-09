@@ -3,7 +3,7 @@ import { invokeMenuItem, runMenuRole, snapshotMenu, type MenuItemLike } from "./
 import { currentLook, installLook } from "./look";
 import * as fs from "fs";
 import * as path from "path";
-import { adapterPackages, AGENTS } from "./agents";
+import { adapterPackages, agentEnvReady, AGENTS } from "./agents";
 import { refreshAdapterVersions, useAdapterCache } from "./adapterVersions";
 import type { ChatController } from "./chatController";
 import { DiagramWindow, type DrawioMenuItem, flushDrawioStorage } from "./diagramWindow";
@@ -493,6 +493,8 @@ app.whenReady().then(async () => {
 	// the newest Claude Code and Codex adapters (so their model lists are today's), looked up in the background
 	useAdapterCache(path.join(app.getPath("userData"), "adapters.json"));
 	if (!process.env.DRAWAI_E2E) void refreshAdapterVersions(adapterPackages());
+	// the user's login-shell environment (for finding the agents), read in the background from now on
+	void agentEnvReady();
 	DiagramWindow.installIpc();
 	ExcalidrawWindow.installIpc();
 	// The home screen is told what happens to documents: one saved in the library gets a version and

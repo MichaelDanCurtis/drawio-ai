@@ -2,7 +2,7 @@ import { app } from "electron";
 import * as fs from "fs";
 import { paths } from "./paths";
 import * as path from "path";
-import { AgentId } from "./agents";
+import { agentEnvInlineReads, agentEnvKnown, AgentId } from "./agents";
 import { DiagramWindow } from "./diagramWindow";
 import { exportDiagram } from "./exporter";
 import { diagramContent } from "./xmlContent";
@@ -114,6 +114,10 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 		const w = await DiagramWindow.open(server, config.file);
 		await w.whenLoaded();
 		log("loadedMs", Date.now() - t0);
+		// (the login shell is read in the background from launch on: the first window opened without
+		// waiting for it, and so did its chat)
+		log("shellEnv", { inlineReads: agentEnvInlineReads(), known: agentEnvKnown() });
+		if (agentEnvInlineReads()) throw new Error(`The login shell was read ${agentEnvInlineReads()} time(s) while the first window opened, holding the app up.`);
 		// The AI SDKs are files of their own beside main.js (build.mjs), loaded only once an API key is
 		// used: none is loaded yet, and then each loads and makes a client (made only: nothing is sent,
 		// and the key is not a key).
@@ -244,8 +248,11 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 			}
 			if (config.mode) {
 				await w.whenLoaded();
-				for (let i = 0; i < 100 && !(w.chat as any).session?.info; i++) await new Promise((r) => setTimeout(r, 200));
-				await (w.chat as any).session?.setMode(config.mode);
+				// (the agent starts with the first request: started here, to be given the mode before it,
+				// however long it takes to start)
+				const session = await (w.chat as any).ensureSession();
+				if (!session?.info) throw new Error(`The agent did not start, so it could not be given the mode "${config.mode}"`);
+				await session.setMode(config.mode);
 				log("mode", config.mode);
 			}
 			const turn = new Promise<{ stop?: string; error?: string }>((resolve) => (w.chat.onTurnEnd = (stop, error) => resolve({ stop, error })));

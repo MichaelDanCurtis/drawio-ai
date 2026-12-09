@@ -5,6 +5,7 @@
 // from source, an agent program that is none (test/helpers/fake-acp-agent.js) over ACP.
 // No real agent is started, no key is used and nothing is sent anywhere.
 import { dialog, Menu, type WebContents } from "electron";
+import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -452,6 +453,14 @@ export async function runDrawingAi(server: StaticServer, config: E2eConfig, log:
 		const drawingFolder = fs.realpathSync(path.dirname(file));
 		expect(!viaNpx || (spec.startIn === own && own !== drawingFolder && fs.readdirSync(own).length === 0), "a launch through npx is to start in the app's own folder, which is empty");
 		await w.chat.onMessage({ type: "pickProvider", providerId: "claude" });
+		// An agent program starts with the first request: picking it (as opening a window) starts none.
+		// (the chat says so beside the agent's name, unless there is a problem to show there: one that
+		// does not look signed in, as the stand-in may not)
+		const running = () => process.platform !== "win32" && spawnSync("pgrep", ["-f", fake]).status === 0;
+		await pause(800);
+		const before = { session: !!(w.chat as any).session || !!(w.chat as any).starting, running: running(), said: await chat.executeJavaScript(`document.getElementById("status").title`) };
+		log("aiAgentBeforeRequest", before);
+		expect(!before.session && !before.running && !/^Starting/.test(before.said), "picking an agent program started it before any request");
 		w.chat.autoApprove = true;
 		const steps = [{ tools: true }, { where: true }, { call: { name: "excalidraw_apply_operations", arguments: { operations: [{ op: "add", type: "text", id: "from-agent", x: 80, y: 520, text: "Drawn by an agent" }] } } }, { call: { name: "excalidraw_get_scene", arguments: { query: "agent" } } }];
 		const done = await turn(`Do this. STEPS:${JSON.stringify(steps)}`);
