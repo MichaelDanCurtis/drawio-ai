@@ -221,6 +221,13 @@ export class ChatController {
 	public async onMessage(msg: any): Promise<void> {
 		switch (msg?.type) {
 			case "ready":
+				// (an API key's chat needs nothing from the login shell's environment: it is shown and
+				// started at once, its list without the agents until that environment is known)
+				if (this.api() && !agentEnvKnown()) {
+					this.refreshStatuses(false);
+					this.postState();
+					this.prestart();
+				}
 				// (the agents are looked for in the login shell's environment, read since launch: before
 				// it is known, one installed with npm or Homebrew would look missing)
 				await agentEnvReady();
@@ -383,9 +390,10 @@ export class ChatController {
 		this.prestart();
 	}
 
-	private refreshStatuses(): void {
+	/** Who can answer, for the picker: without the agents when `agents` is false (the API keys' providers only). */
+	private refreshStatuses(agents = true): void {
 		this.statuses = [
-			...agentStatuses().map((s): Answerer => ({ ...s, ...(!s.installed ? { detail: "not installed" } : !s.signedIn ? { detail: "sign-in?" } : {}) })),
+			...(agents ? agentStatuses() : []).map((s): Answerer => ({ ...s, ...(!s.installed ? { detail: "not installed" } : !s.signedIn ? { detail: "sign-in?" } : {}) })),
 			...apiChatAgents(apiAccess()).map((a): Answerer => ({ id: a.id as ChatAgent, label: a.label, api: true, installed: true, signedIn: a.hasKey, ...(a.detail ? { detail: a.detail } : {}), ...(a.problem ? { problem: a.problem } : {}) })),
 		];
 	}

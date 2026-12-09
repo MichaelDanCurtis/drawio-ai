@@ -49,6 +49,33 @@ test("a request stopped while its agent waits for the login shell starts no agen
 	assert.equal(launches, 1);
 });
 
+test("an API key's chat is shown and started while the login shell is read; an agent's chat waits for it", async () => {
+	const before = agents.agentEnvReady;
+	let release;
+	const read = new Promise((r) => (release = r));
+	agents.agentEnvReady = () => read;
+	try {
+		const run = async (api) => {
+			const c = chat();
+			const calls = [];
+			Object.assign(c, { api: () => api, refreshStatuses: (withAgents = true) => calls.push(withAgents ? "statuses" : "keys only"), postState: () => calls.push("state"), prestart: () => calls.push("start") });
+			const ready = c.onMessage({ type: "ready" });
+			await new Promise((r) => setImmediate(r));
+			return { c, calls, ready, early: [...calls] };
+		};
+		const withKey = await run({ id: "anthropic" });
+		const agent = await run(undefined);
+		assert.deepEqual(withKey.early, ["keys only", "state", "start"], "an API key's chat: shown and started before the shell is read");
+		assert.deepEqual(agent.early, [], "an agent's chat: nothing before the shell is read");
+		release({});
+		await Promise.all([withKey.ready, agent.ready]);
+		assert.deepEqual(withKey.calls.slice(3), ["statuses", "state", "start"], "then the agents are listed too");
+		assert.deepEqual(agent.calls, ["statuses", "state", "start"]);
+	} finally {
+		agents.agentEnvReady = before;
+	}
+});
+
 test("an agent not started yet shows the models it listed last time anew when those change; a running one keeps its own", () => {
 	const c = chat();
 	let posted = 0;
