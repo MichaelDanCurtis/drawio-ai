@@ -90,3 +90,33 @@ test("a launch with a folder of its own is started there, and its session is sti
 	// any other program: started in the document's folder, as it always was
 	assert.deepEqual(await whereItRuns({}, repo), { started: repo, session: repo });
 });
+
+test("stopping an agent stops what its program started too", { skip: process.platform === "win32" && "process groups are POSIX" }, async () => {
+	// The program is a shell that starts a long sleep (as an adapter started through npx starts the
+	// agent's own program) and then becomes the stand-in agent.
+	const dir = temp("group");
+	const pidFile = path.join(dir, "sleep.pid");
+	const script = `/bin/sleep 300 & echo $! > ${JSON.stringify(pidFile)}; exec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_AGENT)}`;
+	const session = new AcpAgentSession(fakeDef, { command: "/bin/sh", args: ["-c", script], env: process.env }, dir, undefined, {
+		onUpdate: () => undefined,
+		requestPermission: async () => ({ outcome: "cancelled" }),
+		onExit: () => undefined,
+	});
+	sessions.push(session);
+	await session.start();
+	const sleeper = Number(fs.readFileSync(pidFile, "utf8"));
+	const alive = (pid) => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	assert.ok(alive(sleeper), "what the agent's program started is running");
+	session.dispose();
+	for (let i = 0; i < 40 && alive(sleeper); i++) await new Promise((r) => setTimeout(r, 50));
+	const left = alive(sleeper);
+	if (left) process.kill(sleeper, "SIGKILL");
+	assert.equal(left, false, "what the agent's program started outlived the agent");
+});

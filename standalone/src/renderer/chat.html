@@ -639,8 +639,8 @@
 		const prov = (state.providers || []).find((p) => p.id === state.providerId);
 		$("providerLabel").textContent = prov ? prov.label.replace(/ — .*$/, "") : "Agent";
 		const cur = (state.models || []).find((m) => m.id === state.modelId);
-		$("modelLabel").textContent = state.modelsError ? "⚠ " + state.modelsError : cur ? cur.name : state.modelsLoading ? "Loading models…" : (state.models || []).length ? "Model" : "No models";
-		$("modelBtn").title = state.modelsError || (cur ? cur.name + (cur.description ? " · " + cur.description : "") : "Model");
+		$("modelLabel").textContent = state.modelsError ? "⚠ " + state.modelsError : cur ? cur.name : state.modelsLoading ? "Loading models…" : (state.models || []).length || state.modelsLater ? "Model" : "No models";
+		$("modelBtn").title = state.modelsError || (cur ? cur.name + (cur.description ? " · " + cur.description : "") : (state.models || []).length ? "Model" : state.modelsLater || "Model");
 		const sel = $("selection");
 		sel.classList.toggle("hidden", !state.selectionCount);
 		sel.textContent = state.selectionCount + " selected";
@@ -948,7 +948,7 @@
 		const models = state.models || [];
 		const items = models.length
 			? models.map((m) => ({ label: m.name, detail: m.description || "", checked: m.id === state.modelId, pick: () => { if (m.id !== state.modelId) vscode.postMessage({ type: "pickModel", modelId: m.id }); } }))
-			: [{ label: state.modelsError ? "⚠ " + state.modelsError : state.modelsLoading ? "Loading models…" : "No models", disabled: true, pick: () => undefined }];
+			: [{ label: state.modelsError ? "⚠ " + state.modelsError : state.modelsLoading ? "Loading models…" : state.modelsLater || "No models", disabled: true, pick: () => undefined }];
 		openPick($("modelBtn"), items, { label: "Choose which models show…", pick: () => vscode.postMessage({ type: "openSettings", section: settingsPart() }) });
 	});
 	$("settingsBtn").addEventListener("click", () => vscode.postMessage({ type: "openSettings" }));

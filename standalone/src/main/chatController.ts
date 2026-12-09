@@ -6,15 +6,19 @@ import type { ToolResult } from "../../../src/features/ai/DiagramToolbox";
 import type { SelectionContext } from "../../../src/features/ai/systemPrompt";
 import { AcpAgentSession, AuthRequiredError, ChatSession, SessionInfo } from "./acpSession";
 import { adaptersSettled, noteAdapterFailure } from "./adapterVersions";
-import { agentDef, AgentId, agentStatuses, AgentStatus, launchSpec } from "./agents";
+import { agentDef, agentEnvKnown, agentEnvReady, AgentId, AGENTS, agentStatuses, AgentStatus, launchSpec } from "./agents";
 import { apiAccess } from "./api/catalog";
 import { apiChatAgents, ApiChatSession, ApiSetupError } from "./api/chatSession";
 import type { ApiProvider } from "./api/chat";
 import type { ToolEndpoint } from "./mcpServer";
 import { paths } from "./paths";
 import { ChatAgent, KnownModel, settings, settingsPath, updateSettings } from "./settings";
-import { modelsFromSession } from "./modelNames";
+import { modelsFromSession, type ListedModel } from "./modelNames";
 import { rememberModels } from "./modelProbe";
+
+/** The picker's id for a model the agent listed when it last ran, picked before it is started. */
+const LATER = "later:";
+
 /**
  * What the chat needs of the editor of the window's document. A draw.io diagram's client
  * (CustomizedDrawioClient) is one; an Excalidraw drawing's window has its own. What only
@@ -174,9 +178,9 @@ export class ChatController {
 			const turn = this.turn;
 			return () => this.takeAdditions(turn);
 		};
-		this.refreshStatuses();
-		// (a saved choice that is no longer one: an agent of an earlier version, a provider that is gone)
-		if (!this.statuses.some((s) => s.id === this.agent)) this.agent = "claude";
+		// (a saved choice that is no longer one: an agent of an earlier version, a provider that is gone;
+		// told by name, as whether each agent is installed is looked up once the chat's page is up)
+		if (![...AGENTS.map((a) => a.id), ...apiChatAgents(apiAccess()).map((a) => a.id)].includes(this.agent as AgentId)) this.agent = "claude";
 		const access = apiAccess();
 		this.unwatch.push(
 			access.onKeyChange((id) => this.apiKeyChanged(id)),
@@ -215,9 +219,12 @@ export class ChatController {
 	public async onMessage(msg: any): Promise<void> {
 		switch (msg?.type) {
 			case "ready":
+				// (the agents are looked for in the login shell's environment, read since launch: before
+				// it is known, one installed with npm or Homebrew would look missing)
+				await agentEnvReady();
 				this.refreshStatuses();
 				this.postState();
-				void this.ensureSession().catch(() => undefined);
+				this.prestart();
 				break;
 			case "send":
 				if (typeof msg.text === "string" && (msg.text.trim() || msg.images?.length)) {
@@ -368,7 +375,7 @@ export class ChatController {
 		this.resetSession();
 		if (held) this.push({ kind: "note", text: `The ${this.agentLabel()} key changed: a new conversation starts.` });
 		this.postState();
-		void this.ensureSession().catch(() => undefined);
+		this.prestart();
 	}
 
 	private refreshStatuses(): void {
@@ -390,7 +397,7 @@ export class ChatController {
 		updateSettings({ agent: id });
 		if (this.transcript.length) this.push({ kind: "note", text: `Switched to ${this.agentLabel(id)}: a new conversation starts.` });
 		this.postState();
-		void this.ensureSession().catch(() => undefined);
+		this.prestart();
 	}
 
 	/** The folder the agent's session works in (its `session/new` cwd); undefined for a session that has none. */
@@ -408,7 +415,7 @@ export class ChatController {
 		this.resetSession();
 		if (this.transcript.length) this.push({ kind: "note", text: `The document is in ${path.basename(this.host.cwd()) || this.host.cwd()} now: ${this.agentLabel(this.agent)} starts a new conversation there.` });
 		this.postState();
-		void this.ensureSession().catch(() => undefined);
+		this.prestart();
 	}
 
 	private resetSession(): void {
@@ -468,24 +475,39 @@ export class ChatController {
 		return this.starting;
 	}
 
+	/**
+	 * What is made ready before the first request. A model used through its API is, at once: that
+	 * starts nothing. An agent program is started with the first request, not before, so a window
+	 * whose chat is not used runs none.
+	 */
+	private prestart(): void {
+		if (this.api()) void this.ensureSession().catch(() => undefined);
+	}
+
 	/** Starts the picked agent and its session if needed; reports problems in the panel. */
 	private ensureSession(waited = false): Promise<ChatSession | undefined> {
 		if (this.session?.info) return Promise.resolve(this.session);
 		if (this.starting) return this.starting;
 		const provider = this.api();
 		if (provider) return this.startApi(provider);
-		// just after launch, the lookup of the newest adapters may still be under way: wait for it once
-		const settling = waited ? undefined : adaptersSettled();
-		if (settling) {
-			const waiting: Promise<ChatSession | undefined> = settling.then(() => {
+		const def = agentDef(this.agentId as AgentId);
+		// Before an agent is started, the login shell's environment it is looked for in is to be known
+		// (it is read in the background from launch on); and just after launch, the lookup of the newest
+		// adapters may still be under way, which an agent started through one waits for once (the others
+		// have no adapter to look up).
+		const pending = waited ? [] : [agentEnvKnown() ? undefined : agentEnvReady(), "npxPackage" in def.acp ? adaptersSettled() : undefined].filter((p) => !!p);
+		if (pending.length) {
+			const waiting: Promise<ChatSession | undefined> = Promise.all(pending).then(() => {
 				if (this.starting === waiting) this.starting = undefined;
 				this.refreshStatuses();
 				return this.ensureSession(true);
 			});
 			this.starting = waiting;
+			this.postState();
 			return waiting;
 		}
-		const def = agentDef(this.agentId as AgentId);
+		// (asked before the chat's page was up, which is when they are looked up)
+		if (!this.statuses.length) this.refreshStatuses();
 		const status = this.status();
 		if (status && !status.installed) {
 			this.sessionError = `${def.label} is not installed`;
@@ -514,7 +536,6 @@ export class ChatController {
 		});
 		this.session = session;
 		this.sessionError = undefined;
-		this.postState();
 		this.starting = (async () => {
 			try {
 				await session.start();
@@ -540,6 +561,8 @@ export class ChatController {
 				if (this.session === session) this.starting = undefined;
 			}
 		})();
+		// (shown as starting: posted once there is something under way to show)
+		this.postState();
 		return this.starting;
 	}
 
@@ -606,6 +629,23 @@ export class ChatController {
 		return modelsFromSession(info);
 	}
 
+	/**
+	 * Before its agent is started (with the first request), the chat offers the models the agent
+	 * listed when it last ran (modelProbe.ts keeps them); one picked now is used once it starts.
+	 * Only models: a mode can be a permission mode, which is never kept (see pickModel).
+	 */
+	private rememberedModels(): { models: ListedModel[]; current?: string; currentId?: string } {
+		const models = (settings().modelCatalog[this.agentId] ?? []).filter((m) => !m.value.startsWith("mode:")).map((m) => ({ id: `${LATER}${m.value}`, value: m.value, name: m.name, description: m.description }));
+		const preferred = settings().models[this.agentId]?.preferred;
+		const current = preferred && models.some((m) => m.value === preferred) ? preferred : undefined;
+		return { models, current, currentId: current ? `${LATER}${current}` : undefined };
+	}
+
+	/** The agent is not started yet, nor starting: it starts with the first request. */
+	private notStarted(): boolean {
+		return !this.session && !this.starting && !this.api();
+	}
+
 	/** Remembers what the agent offers, so Settings can list it while the agent is not running. */
 	private rememberModels(models: KnownModel[]): void {
 		// (what a provider lists for a key is kept by api/access.ts, with more than a session knows of it)
@@ -613,6 +653,15 @@ export class ChatController {
 	}
 
 	private async pickModel(value: string): Promise<void> {
+		// (one of the models the agent listed when it last ran, picked before it is started: kept, and
+		// used once it starts, or now if it has started meanwhile)
+		if (value.startsWith(LATER)) {
+			const picked = value.slice(LATER.length);
+			if (settings().models[this.agentId]?.preferred !== picked) updateSettings({ models: { ...settings().models, [this.agentId]: { ...settings().models[this.agentId], preferred: picked } } });
+			if (this.session?.info) await this.applyPreferredModel(this.session);
+			this.postState();
+			return;
+		}
 		const session = await this.ensureSession().catch(() => undefined);
 		if (!session?.info) return;
 		try {
@@ -799,7 +848,7 @@ export class ChatController {
 		this.version = ++versionCounter;
 		this.postState(true);
 		this.giveBack(left);
-		void this.ensureSession().catch(() => undefined);
+		this.prestart();
 	}
 
 	private onUpdate(u: acp.SessionUpdate): void {
@@ -978,7 +1027,8 @@ export class ChatController {
 		const client = this.host.client();
 		const info: SessionInfo | undefined = this.session?.info;
 		const status = this.status();
-		const list = this.modelList(info);
+		const later = this.notStarted();
+		const list = later ? this.rememberedModels() : this.modelList(info);
 		// Models hidden in Settings stay out of the picker, except the one in use.
 		const hidden = new Set(settings().models[this.agentId]?.hidden ?? []);
 		const models = list.models.filter((m) => !hidden.has(m.value) || m.value === list.current).map((m) => ({ id: m.id, name: m.name, description: m.description }));
@@ -1007,6 +1057,8 @@ export class ChatController {
 				models,
 				modelId,
 				modelsLoading: starting,
+				// (what the picker says when it has nothing to list before the agent starts)
+				modelsLater: later && !status?.problem && !this.sessionError ? `Listed once ${this.agentLabel()} starts, with your first message` : undefined,
 				modelsError: this.sessionError ?? (!starting && !info && status?.problem ? status.problem.split("\n")[0] : undefined),
 				agentState: info && !trouble ? "ready" : starting ? "starting" : this.sessionError || status?.problem ? "problem" : "",
 				agentInfo: trouble
@@ -1017,6 +1069,8 @@ export class ChatController {
 						: `${info.agentName} · your API key · OmniDraw runs the tools itself`
 					: starting
 					? `Starting ${this.agentLabel()}${status?.viaNpx ? " (fetching the ACP adapter with npx)" : ""}…`
+					: later && !status?.problem && !this.sessionError
+					? `${this.agentLabel()} starts with your first message`
 					: undefined,
 				review: client?.pendingReview?.pending ? client.pendingReview.summary : undefined,
 				allowAll: this.allowAll,

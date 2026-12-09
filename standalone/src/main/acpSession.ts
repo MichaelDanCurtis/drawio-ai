@@ -85,6 +85,10 @@ export class AcpAgentSession implements ChatSession {
 			cwd: startFolder(this.launch, this.cwd),
 			env: this.launch.env,
 			stdio: ["pipe", "pipe", "pipe"],
+			// In a process group of its own, which dispose() stops as a whole: a package runner (npx) starts
+			// the adapter, and the adapter starts the agent's own program, which outlives a stop that reaches
+			// only the first of them unless the adapter stops it itself.
+			detached: process.platform !== "win32",
 		});
 		this.child = child;
 		child.stderr!.setEncoding("utf8");
@@ -210,11 +214,20 @@ export class AcpAgentSession implements ChatSession {
 
 	public dispose(): void {
 		this.connection?.close();
-		if (this.child && !this.exited) {
-			this.child.kill("SIGTERM");
-			const c = this.child;
-			setTimeout(() => !this.exited && c.kill("SIGKILL"), 3000).unref();
-		}
+		const c = this.child;
+		if (!c) return;
+		const stop = (signal: NodeJS.Signals) => {
+			try {
+				// (the group the agent was started in, with what it started; on Windows, the program itself)
+				if (process.platform !== "win32" && c.pid) process.kill(-c.pid, signal);
+				else c.kill(signal);
+			} catch {
+				// nothing of it is left
+			}
+		};
+		// (what it started may still be there after the program itself has ended)
+		stop("SIGTERM");
+		if (!this.exited) setTimeout(() => !this.exited && stop("SIGKILL"), 3000).unref();
 	}
 
 	private stderrTail(): string {

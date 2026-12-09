@@ -229,6 +229,8 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 			}
 			if (config.mode) {
 				await w.whenLoaded();
+				// (the agent starts with the first request: started here, to be given the mode before it)
+				void (w.chat as any).ensureSession().catch(() => undefined);
 				for (let i = 0; i < 100 && !(w.chat as any).session?.info; i++) await new Promise((r) => setTimeout(r, 200));
 				await (w.chat as any).session?.setMode(config.mode);
 				log("mode", config.mode);
