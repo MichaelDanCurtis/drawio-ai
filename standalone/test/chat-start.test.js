@@ -76,6 +76,32 @@ test("an API key's chat is shown and started while the login shell is read; an a
 	}
 });
 
+test("before the login shell's environment is known, who can answer is listed without looking for the agents", () => {
+	const chatSession = require("../src/main/api/chatSession");
+	const catalog = require("../src/main/api/catalog");
+	const saved = [agents.agentStatuses, chatSession.apiChatAgents, catalog.apiAccess];
+	let looked = 0;
+	agents.agentStatuses = () => {
+		looked++;
+		return [];
+	};
+	chatSession.apiChatAgents = () => [{ id: "anthropic-api", label: "Anthropic API", hasKey: true }];
+	catalog.apiAccess = () => ({});
+	try {
+		const c = Object.create(ChatController.prototype);
+		// (as when a provider turns a key down while the shell is still read)
+		c.refreshStatuses();
+		assert.equal(looked, 0, "the agents were looked for, which reads the shell there and then");
+		assert.deepEqual(c.statuses.map((s) => s.id), ["anthropic-api"]);
+		agents.agentEnvKnown = () => true;
+		c.refreshStatuses();
+		assert.equal(looked, 1, "once the shell is known, the agents are looked for");
+	} finally {
+		[agents.agentStatuses, chatSession.apiChatAgents, catalog.apiAccess] = saved;
+		agents.agentEnvKnown = () => false;
+	}
+});
+
 test("an agent not started yet shows the models it listed last time anew when those change; a running one keeps its own", () => {
 	const c = chat();
 	let posted = 0;

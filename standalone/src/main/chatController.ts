@@ -390,8 +390,12 @@ export class ChatController {
 		this.prestart();
 	}
 
-	/** Who can answer, for the picker: without the agents when `agents` is false (the API keys' providers only). */
-	private refreshStatuses(agents = true): void {
+	/**
+	 * Who can answer, for the picker: without the agents when `agents` is false (the API keys' providers
+	 * only), as it is while the login shell's environment is not known. The agents are looked for in that
+	 * environment: looked for before it is known, it would be read there and then, holding up the app.
+	 */
+	private refreshStatuses(agents = agentEnvKnown()): void {
 		this.statuses = [
 			...(agents ? agentStatuses() : []).map((s): Answerer => ({ ...s, ...(!s.installed ? { detail: "not installed" } : !s.signedIn ? { detail: "sign-in?" } : {}) })),
 			...apiChatAgents(apiAccess()).map((a): Answerer => ({ id: a.id as ChatAgent, label: a.label, api: true, installed: true, signedIn: a.hasKey, ...(a.detail ? { detail: a.detail } : {}), ...(a.problem ? { problem: a.problem } : {}) })),
