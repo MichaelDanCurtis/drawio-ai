@@ -226,6 +226,3 @@ export function onSettingsChanged(listener: (s: Settings, patch: Partial<Setting
 	return () => listeners.delete(listener);
 }
 
-export function reloadSettings(): void {
-	cached = undefined;
-}

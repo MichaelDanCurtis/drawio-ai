@@ -81,6 +81,8 @@ export class SettingsWindow {
 	}
 
 	private static postState(): void {
+		// (with Settings closed there is no one to tell; the page asks for the state when it opens)
+		if (!SettingsWindow.window) return;
 		const s = settings();
 		SettingsWindow.post({
 			type: "state",

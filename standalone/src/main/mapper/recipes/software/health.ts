@@ -8,23 +8,10 @@
 import type { CheckCoverage, MapFinding, MapGraph } from "../../types";
 import { isSecretKey } from "./shared";
 import type { SystemScan } from "./systemScan";
+import { keepOnMap } from "../common";
 
-const SEVERITY_ORDER: Record<MapFinding["severity"], number> = { high: 0, medium: 1, low: 2, info: 3 };
-
-/** Findings whose shapes exist on the map (others are dropped), one per id, most severe first. */
-export function keepOnMap(findings: MapFinding[], graph: MapGraph | undefined): MapFinding[] {
-	if (!graph) return [];
-	const ids = new Set(graph.nodes.map((n) => n.id));
-	const seen = new Set<string>();
-	const out: MapFinding[] = [];
-	for (const f of findings) {
-		const nodeIds = [...new Set(f.nodeIds.filter((id) => ids.has(id)))];
-		if (!nodeIds.length || seen.has(f.id)) continue;
-		seen.add(f.id);
-		out.push({ ...f, nodeIds });
-	}
-	return out.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.id.localeCompare(b.id));
-}
+// (one copy for every recipe, in ../common)
+export { keepOnMap };
 
 /** A masked hint of a secret value: its first two characters (long values only) and its length. */
 export function maskHint(value: string): string {

@@ -625,11 +625,6 @@ export class DrawingAi {
 
 	// ----- review -----
 
-	/** The pending changes, for the outlines on the canvas. */
-	public pending(): Change[] {
-		return this.ledger.changes(this.current());
-	}
-
 	/** Called when the drawing changed (by anyone): what was undone is no longer pending, and the app is told if the review changed. */
 	public sceneChanged(): void {
 		if (this.reviewing) this.report();

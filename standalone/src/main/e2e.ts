@@ -955,6 +955,10 @@ async function runLive(w: DiagramWindow, server: StaticServer, config: E2eConfig
 	await waitFor(() => ended3, 10_000);
 	log("liveHostClosedWindow", { boardWhenTheWindowWasGone: goneAtClose, guestTold: ended3 });
 	if (goneAtClose !== 404) throw new Error("The board outlived its host's window.");
+	// (a closed window's editor page goes with it: what was kept for that page held the whole window in memory)
+	const closedPage = (await fetch(`${server.base}/editor/${hostWin.id}.html`)).status;
+	log("closedWindowPage", closedPage);
+	if (closedPage !== 404) throw new Error("A closed window's editor page is still served, and the window kept in memory with it.");
 	// A window closed while sharing is still starting (the server is making the board): it waits, and
 	// the board that was made is closed with it rather than left behind.
 	const early = await DiagramWindow.open(server, undefined, { xml: await w.client.getXml(), name: "A third diagram" });
