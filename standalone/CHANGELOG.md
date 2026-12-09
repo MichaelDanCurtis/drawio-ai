@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [0.4.7]
+
+A release about speed and size. Diagrams, maps and exports come out as before.
+
+- **Faster to start.** The app no longer stops for about a second when its first window opens: the login shell's environment, where the agents are looked for, is now read in the background. The Anthropic and OpenAI SDKs are loaded the first time an API key is used, not at every start, which halves what the app loads at launch (5.5 MB to 2.5 MB of its own code).
+- **A smaller app.** Packages the app never loaded are no longer shipped with it: OmniDraw.app goes from 514 MB to 457 MB.
+- **An agent starts with your first message.** A window no longer starts its agent's program when it opens, so a window whose chat is not used runs none. The first message shows the agent starting, and a start that fails (not installed, sign-in needed) comes up then with its action. "Not installed" and "does not look signed in" still show when the window opens.
+  - Until the agent has started, the model picker lists the models it listed when it last ran; one picked then is used once it starts.
+  - Stopping an agent, and quitting the app, now also stops the programs the agent started itself.
+  - Gemini, Copilot and Kimi no longer wait up to 4 seconds after launch for an adapter check they do not use.
+  - Switching agents, changing the key or moving the document while the first request's agent is still starting ends that request with "Stopped.".
+- **A second window opens sooner.** New windows reuse draw.io's scripts from the first one where each fetched and compiled 10 MB again: a second and third window load about a third faster.
+- **A closed window is let go.** Every diagram window that was closed stayed in memory, with its diagram, chat and Mapper, until the app quit.
+- **Mapper.** Laying out a large map takes a fraction of the time (a lineage map of 2,000 nodes: 0.7 s to 11 ms), and so does finding the line numbers in a large Terraform or ARM file (5,000 resources: 4.3 s to 57 ms). The maps are the same.
+- **Home.** A drawing's card picture is made at the card's size after a save (about 50 ms where a large drawing took 400 ms), and a library whose documents have many versions is listed faster.
+- **Less work while you edit.** A diagram that is not shared no longer sends each mouse move to the app, and a diagram with no maps is no longer read whole after each edit. In a shared diagram (Go live), someone's pointer moving no longer refreshes the window's title, the Go live window and the menus; their pointers are drawn as before.
+- **Fixed:** a gallery from a folder or library that could no longer be read (an ejected drive, a deleted file) was read again twice a second, and every window rebuilt its shapes each time. It is now tried again every 15 seconds, and its shapes stay meanwhile.
+
 ## [0.4.6]
 
 - **The menus in the window.** Clicking the logo at the start of the toolbar (or of an Excalidraw drawing's bar) shows the menu bar's menus under it: OmniDraw, File, Edit, View, Arrange, Extras, Shapes, Agent, Map, Window and Help, each with its submenus, ticks, shortcuts and what is unavailable greyed out, as the Mac's menu bar has them at that moment. Picking an item does what the same item does in the menu bar. The keyboard works too: the arrow keys move through the menus, Return picks, Escape closes. Settings is in the OmniDraw menu, and ⌘, still opens it.
