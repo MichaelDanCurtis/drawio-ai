@@ -153,6 +153,9 @@ export class GalleryService {
 		if (!force && idx) {
 			if (local) {
 				if (Date.now() - (this.readAt.get(g.id) ?? 0) < LOCAL_TTL_MS) return idx.items;
+				// (one that could not be read just now waits before it is tried again: every read says the
+				// gallery changed, and the windows then ask for it again)
+				if (Date.now() < (this.retryAt.get(g.id) ?? 0)) return idx.items;
 			} else {
 				const stale = Date.now() - Date.parse(idx.syncedAt) >= INDEX_MAX_AGE_MS;
 				if (stale && Date.now() >= (this.retryAt.get(g.id) ?? 0)) void this.load(g);

@@ -604,3 +604,35 @@ test("downloads: every redirect is checked against the allowed hosts, and answer
 		server.close();
 	}
 });
+
+test("a folder gallery that cannot be read any more is not read again and again", async () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "omnidraw-galleries-"));
+	const folder = path.join(root, "icons");
+	fs.mkdirSync(folder);
+	fs.writeFileSync(path.join(folder, "box.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>');
+	const s = new GalleryService(root, fakeFetcher().fetcher);
+	const g = { id: "folder-icons", title: "Icons", sources: [{ kind: "folder", path: folder }], enabled: true };
+	assert.equal((await s.items(g)).length, 1);
+	fs.rmSync(folder, { recursive: true });
+	const realNow = Date.now;
+	let now = realNow();
+	Date.now = () => now;
+	try {
+		now += 16_000;
+		let changes = 0;
+		s.onChange(() => changes++);
+		// as the windows do: each change makes them ask for the gallery again, half a second later
+		for (let i = 0; i < 20; i++) {
+			await s.items(g);
+			now += 500;
+		}
+		assert.equal(changes, 2, "one read (busy, then done) in ten seconds of asking, not one per ask");
+		assert.equal((await s.items(g)).length, 1, "the older items are kept meanwhile");
+		assert.match(s.status([g])[0].error ?? "", /icons/, "and the gallery says why");
+		now += 16_000;
+		await s.items(g);
+		assert.equal(changes, 4, "after the wait it is tried again");
+	} finally {
+		Date.now = realNow;
+	}
+});

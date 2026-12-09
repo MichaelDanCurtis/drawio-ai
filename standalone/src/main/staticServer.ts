@@ -129,7 +129,12 @@ export class StaticServer {
 		if (!file) return void res.writeHead(404).end();
 		fs.stat(file, (err, st) => {
 			if (err || !st.isFile()) return void res.writeHead(404).end();
-			res.writeHead(200, { "content-type": MIME[path.extname(file!).toLowerCase()] ?? "application/octet-stream", "content-length": st.size });
+			// A validator, and "ask each time": a new window then gets a 304 for what it already has, and
+			// the page uses its cached copy (and the code compiled from it) instead of fetching draw.io's
+			// 10 MB app.min.js again and compiling it again. A file that changed gets a new one.
+			const validators = { "cache-control": "no-cache", etag: `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`, "last-modified": st.mtime.toUTCString() };
+			if (req.headers["if-none-match"] === validators.etag) return void res.writeHead(304, validators).end();
+			res.writeHead(200, { ...validators, "content-type": MIME[path.extname(file!).toLowerCase()] ?? "application/octet-stream", "content-length": st.size });
 			fs.createReadStream(file!).pipe(res);
 		});
 	}

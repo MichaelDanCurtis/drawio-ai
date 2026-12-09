@@ -113,6 +113,20 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 		const w = await DiagramWindow.open(server, config.file);
 		await w.whenLoaded();
 		log("loadedMs", Date.now() - t0);
+		// A second window: draw.io's 10 MB app.min.js comes from the page cache (the server says it has
+		// not changed), not over again.
+		{
+			const t1 = Date.now();
+			const second = await DiagramWindow.open(server);
+			await second.whenLoaded();
+			const appJs = await second.editorView.webContents.executeJavaScript(
+				`(() => { const e = performance.getEntriesByType("resource").find((r) => /\\/js\\/app\\.min\\.js$/.test(r.name)); return e ? { transferSize: e.transferSize, bodySize: e.encodedBodySize, ms: Math.round(e.duration) } : null; })()`
+			);
+			log("secondWindow", { loadedMs: Date.now() - t1, appMinJs: appJs });
+			second.chat.dispose();
+			second.win.destroy();
+			if (!appJs || appJs.transferSize > 100_000) throw new Error(`A second window fetched draw.io's app.min.js again: ${JSON.stringify(appJs)}`);
+		}
 		const diagnose = async (label: string) => {
 			w.traffic = new Map();
 			const wc = w.editorView.webContents;
