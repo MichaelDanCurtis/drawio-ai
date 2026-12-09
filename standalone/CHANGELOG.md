@@ -10,9 +10,9 @@ A release about speed and size. Diagrams, maps and exports come out as before.
 - **A smaller app.** Packages the app never loaded are no longer shipped with it: OmniDraw.app goes from 514 MB to 457 MB.
 - **An agent starts with your first message.** A window no longer starts its agent's program when it opens, so a window whose chat is not used runs none. The first message shows the agent starting, and a start that fails (not installed, sign-in needed) comes up then with its action. "Not installed" and "does not look signed in" still show when the window opens.
   - Until the agent has started, the model picker lists the models it listed when it last ran; one picked then is used once it starts.
-  - Stopping an agent, and quitting the app, now also stops the programs the agent started itself.
+  - When an agent is ended (its window closes, another agent is picked, a new chat starts, or the app quits), the programs it started itself are now stopped with it. Stop still ends only the request under way.
   - Gemini, Copilot and Kimi no longer wait up to 4 seconds after launch for an adapter check they do not use.
-  - Switching agents, changing the key or moving the document while the first request's agent is still starting ends that request with "Stopped.".
+  - Switching agents or changing the key while the first request's agent is still starting ends that request with "Stopped.". So does moving the document once the agent's program is being started; moved before that, the request goes on in the new folder.
 - **A second window opens sooner.** New windows reuse draw.io's scripts from the first one where each fetched and compiled 10 MB again: a second and third window load about a third faster.
 - **A closed window is let go.** Every diagram window that was closed stayed in memory, with its diagram, chat and Mapper, until the app quit.
 - **Mapper.** Laying out a large map takes a fraction of the time (a lineage map of 2,000 nodes: 0.7 s to 11 ms), and so does finding the line numbers in a large Terraform or ARM file (5,000 resources: 4.3 s to 57 ms). The maps are the same.
