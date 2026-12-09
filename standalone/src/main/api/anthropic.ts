@@ -1,6 +1,7 @@
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
 import { ApiError, MAX_TOOL_ROUNDS, NO_PICTURE, providerSaid, quoted, type ApiChat, type ApiChatOptions, type ApiImage, type ApiModel, type ApiProvider, type ApiStop } from "./chat";
 import { withoutProviderEnv } from "./env";
+import { anthropicSdk } from "./sdks";
 
 /** Claude through Anthropic's API (the Messages API, with the tool loop run here). */
 export const ANTHROPIC_BASE = "https://api.anthropic.com";
@@ -8,6 +9,7 @@ export const ANTHROPIC_BASE = "https://api.anthropic.com";
 /** What went wrong, in words for the user. */
 function explain(e: unknown, apiKey: string): Error {
 	if (e instanceof ApiError) return e;
+	const Anthropic = anthropicSdk();
 	if (e instanceof Anthropic.AuthenticationError) return new ApiError("Anthropic did not accept the API key. Check it in Settings → Agents & models → API keys.", true);
 	if (e instanceof Anthropic.PermissionDeniedError) return new ApiError("This Anthropic API key may not use that model.");
 	if (e instanceof Anthropic.NotFoundError) return new ApiError("Anthropic does not know that model. Choose another one.");
@@ -19,7 +21,7 @@ function explain(e: unknown, apiKey: string): Error {
 
 /** A client that uses this key and this address, whatever the environment says (see env.ts). */
 export function anthropicClient(apiKey: string, baseURL?: string): Anthropic {
-	return withoutProviderEnv(() => new Anthropic({ apiKey, baseURL: baseURL ?? ANTHROPIC_BASE, maxRetries: 2, logLevel: "warn" }));
+	return withoutProviderEnv(() => new (anthropicSdk())({ apiKey, baseURL: baseURL ?? ANTHROPIC_BASE, maxRetries: 2, logLevel: "warn" }));
 }
 
 async function models(apiKey: string, options: { baseURL?: string; signal?: AbortSignal } = {}): Promise<ApiModel[]> {
@@ -108,7 +110,7 @@ function chat(o: ApiChatOptions): ApiChat {
 				forget(undefined);
 				if (signal.aborted) return "cancelled";
 				// (a request the API calls malformed may be so because of what is kept: start over rather than fail for good)
-				if (e instanceof Anthropic.BadRequestError) messages.length = 0;
+				if (e instanceof anthropicSdk().BadRequestError) messages.length = 0;
 				throw explain(e, o.apiKey);
 			}
 		},

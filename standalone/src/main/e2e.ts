@@ -113,6 +113,20 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 		const w = await DiagramWindow.open(server, config.file);
 		await w.whenLoaded();
 		log("loadedMs", Date.now() - t0);
+		// The AI SDKs are files of their own beside main.js (build.mjs), loaded only once an API key is
+		// used: none is loaded yet, and then each loads and makes a client (made only: nothing is sent,
+		// and the key is not a key).
+		{
+			const sdkFiles = () => Object.keys(require.cache).filter((f) => /[\\/]sdk-(anthropic|openai)\.js$/.test(f)).map((f) => path.relative(__dirname, f)).sort();
+			const atStart = sdkFiles();
+			const { anthropicClient } = await import("./api/anthropic");
+			const { openAiClient } = await import("./api/openai");
+			const clients = [typeof anthropicClient("not-a-key", "http://127.0.0.1:9").messages.create, typeof openAiClient("not-a-key", "http://127.0.0.1:9").responses.create];
+			const loaded = sdkFiles();
+			log("sdks", { atStart, clients, loaded });
+			if (atStart.length || clients.some((c) => c !== "function") || loaded.join() !== "sdk-anthropic.js,sdk-openai.js")
+				throw new Error("The AI SDKs are not loaded as they should be: only once an API key is used, and from their own files beside main.js.");
+		}
 		const diagnose = async (label: string) => {
 			w.traffic = new Map();
 			const wc = w.editorView.webContents;
