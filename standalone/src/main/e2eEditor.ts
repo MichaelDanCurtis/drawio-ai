@@ -74,6 +74,8 @@ export async function runEditorWork(server: StaticServer, log: (k: string, v: un
 		}
 		client.aiGetModel = getModel;
 		log("editorEdits", { edits: 8, pageSnapshots: snapshots, snapshotMs });
+		// (a diagram with no maps: the Mapper's summary has nothing to look for on the page)
+		if (snapshots) throw new Error(`Edits to a diagram with no maps read its whole page ${snapshots} time(s).`);
 
 		// ----- pointer moves over the canvas: messages to the app -----
 		w.traffic = new Map();
@@ -83,6 +85,8 @@ export async function runEditorWork(server: StaticServer, log: (k: string, v: un
 		}
 		await pause(500);
 		log("editorPointerMoves", { moves: 240, toApp: Object.fromEntries(w.traffic) });
+		// (nobody is shown this person's pointer while the diagram is not shared)
+		if (w.traffic.get("cursorChanged")) throw new Error(`Moving the mouse over a diagram that is not shared sent ${w.traffic.get("cursorChanged")} pointer reports.`);
 
 		// ----- clicks: the menu bar's snapshots of the editor's menus, and what one costs the page -----
 		w.traffic = new Map();

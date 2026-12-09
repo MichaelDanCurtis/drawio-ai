@@ -532,6 +532,11 @@ function editorStub(diagram) {
 		liveNotice(text) {
 			client.notices.push(text);
 		},
+		/** Whether the editor is told to report the pointer: undefined until LiveShare says. */
+		pointers: undefined,
+		livePointers(on) {
+			client.pointers = on;
+		},
 		onPatch: event(),
 		onCursorChanged: event(),
 		onSelectedCellsChanged: event(),
@@ -610,6 +615,7 @@ test("what someone changes in the moment their diagram is being replaced is thei
 	};
 	const bo = await LiveShare.join({ client, remoteChanged() {}, changed() {}, log: (t) => log.push(t) }, b.link, { name: "Bo" });
 	assert.equal(bo.status, "live");
+	assert.equal(client.pointers, true, "while it is shared, the editor reports where his pointer is");
 	assert.equal(await bo.shared(3000), true);
 	await until(() => ann.session.revision === 1);
 	assert.deepEqual(client.calls.slice(0, 7), ["sync:true", "loading:true", "compose", "lock:true", "replace", "lock:false", "loading:false"], "the editor's tools are told for how long the diagram is not what it will be");
@@ -626,6 +632,7 @@ test("what someone changes in the moment their diagram is being replaced is thei
 	await until(() => ann.diagram.cells.a.label === "after");
 	await bo.stop();
 	assert.deepEqual(log, []);
+	assert.equal(client.pointers, false, "and once he has left, no longer");
 
 	// people on a diagram with several pages: each is drawn only for those who are on the same page
 	const diagram3 = new Diagram();

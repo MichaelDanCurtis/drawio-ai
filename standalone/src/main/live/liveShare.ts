@@ -144,6 +144,8 @@ export class LiveShare {
 	private ownerKey: string | undefined;
 
 	private constructor(private readonly win: LiveWindow, public readonly role: "host" | "guest") {
+		// (the editor reports this person's pointer and selection rectangle while the diagram is shared: the others are shown them)
+		win.client.livePointers(true);
 		// (a host's own diagram coming back from the board as its first one is not a change to its file)
 		this.editor = new DrawioEditor(win.client, () => {
 			if (this.role !== "host" || this.status === "live") win.remoteChanged();
@@ -291,6 +293,7 @@ export class LiveShare {
 		// answered, the diagram may be shared anew, and that sharing's editor is this same one.
 		try {
 			this.editor.stop();
+			this.win.client.livePointers(false);
 		} catch {
 			// the window is gone
 		}
