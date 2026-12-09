@@ -15,9 +15,12 @@
  *   </script>
  *
  * Motion budget: at most ~30 frames a second, only while the canvas is on
- * screen and the tab is visible; with prefers-reduced-motion it draws one
- * still frame and never moves. Each frame is one pass over the dots and at
- * most 16 fills (8 opacity steps x 2 colours), whatever the dot count.
+ * screen, the tab is visible and its window is the one in front (behind other
+ * windows it stands still where it was, see watchFront); with
+ * prefers-reduced-motion it draws one still frame and never moves. Between
+ * two frames it waits with a timer, not by asking for every frame the display
+ * shows. Each frame is one pass over the dots and at most 16 fills (8 opacity
+ * steps x 2 colours), whatever the dot count.
  */
 
 /** @typedef {{ grid: number, dot: number, glyph: string, align: "start"|"center"|"end",
@@ -36,6 +39,8 @@ export const DEFAULTS = {
 };
 
 const FRAME_MS = 33;
+/** How long before a frame is due the wait for it ends, so the display's next frame is the one it is drawn in (less than the 8 ms between frames at 120 Hz). */
+export const FRAME_LEAD = 6;
 const STEPS = 8;
 const RIPPLE_LIFE = 2400;
 const RIPPLE_SPEED = 0.32; // px per ms
@@ -55,6 +60,36 @@ export function media(win, query) {
 /** Reads `prefers-reduced-motion` safely. */
 export function reducedMotion(win = window) {
   return media(win, "(prefers-reduced-motion: reduce)")?.matches ?? false;
+}
+
+/**
+ * Calls `onChange(front)` with whether the page's window is the one in front, now and whenever that
+ * changes; returns what stops it. The app marks a window behind others with data-window="back" on
+ * the page's root (preload/front.ts): a page beside another in one window (the editor and the chat)
+ * cannot tell from its own focus, which goes to its neighbour. Unmarked, a page is in front.
+ */
+export function watchFront(win, onChange) {
+  const root = win.document.documentElement;
+  const read = () => onChange(root.dataset.window !== "back");
+  read();
+  if (typeof MutationObserver === "undefined") return () => undefined;
+  const mo = new MutationObserver(read);
+  mo.observe(root, { attributes: true, attributeFilter: ["data-window"] });
+  return () => mo.disconnect();
+}
+
+/**
+ * The next frame of a loop that wants one every `FRAME_MS` and last drew at `last`: a timer waits out
+ * the display's frames until shortly before it is due, then the frame is asked for. Returns the
+ * timer's id, or 0 when the frame was asked for at once (`ask`).
+ */
+export function frameAfter(win, last, t, ask) {
+  const wait = last + FRAME_MS - FRAME_LEAD - t;
+  if (wait <= 0) {
+    ask();
+    return 0;
+  }
+  return win.setTimeout(ask, wait);
 }
 
 /** A deterministic 0..1 hash, so the field looks the same on every load. */
@@ -134,9 +169,15 @@ export class DotEngine {
     this.ripples = [];
     this.pointer = null;
     this.raf = 0;
+    this.timer = 0; // waiting for the next frame to be due
     this.last = 0;
     this.visible = true;
     this.onScreen = true;
+    // in a window behind others it stands still: its clock stops (`frozeAt`) and, once in front again,
+    // goes on from there (`away` is the time it spent behind)
+    this.front = true;
+    this.frozeAt = 0;
+    this.away = 0;
     this.still = reducedMotion(win);
     this.colours = { field: "#8b8984", ink: "#141414", signal: "#d71921" };
     this.frames = 0; // frames drawn so far (perf checks)
@@ -145,7 +186,7 @@ export class DotEngine {
   }
 
   now() {
-    return this.win.performance.now();
+    return (this.front ? this.win.performance.now() : this.frozeAt) - this.away;
   }
 
   setOptions(opts) {
@@ -171,6 +212,20 @@ export class DotEngine {
 
   setOnScreen(onScreen) {
     this.onScreen = onScreen;
+    this.wake();
+  }
+
+  /** Whether its window is the one in front: behind others it shows the frame it was at, and moves on from there once in front again. */
+  setFront(front) {
+    if (front === this.front) return;
+    const at = this.win.performance.now();
+    if (front) this.away += at - this.frozeAt;
+    else {
+      this.frozeAt = at;
+      this.pointer = null;
+    }
+    this.front = front;
+    this.stop();
     this.wake();
   }
 
@@ -249,7 +304,7 @@ export class DotEngine {
 
   /** A ripple from (fx, fy), given as fractions of the canvas. Ignored when still. */
   pulse(fx = 0.15, fy = 0.5) {
-    if (this.still) return;
+    if (this.still || !this.front) return;
     this.ripples.push({ x: fx * this.w, y: fy * this.h, t0: this.now() });
     if (this.ripples.length > 4) this.ripples.shift();
     this.wake();
@@ -257,7 +312,7 @@ export class DotEngine {
 
   /** The pointer, in client coordinates; null when it leaves. */
   point(clientX, clientY) {
-    if (this.still || !this.opts.interactive) return;
+    if (this.still || !this.front || !this.opts.interactive) return;
     const had = this.pointer !== null;
     if (clientX === null || clientY === undefined) {
       this.pointer = null;
@@ -283,8 +338,8 @@ export class DotEngine {
   }
 
   wake() {
-    if (this.raf || !this.visible || !this.onScreen || this.w === 0 || this.h === 0) {
-      if (this.raf && (!this.visible || !this.onScreen)) this.stop();
+    if (this.raf || this.timer || !this.visible || !this.onScreen || this.w === 0 || this.h === 0) {
+      if ((this.raf || this.timer) && (!this.visible || !this.onScreen)) this.stop();
       return;
     }
     this.raf = this.win.requestAnimationFrame(this.tick);
@@ -293,16 +348,24 @@ export class DotEngine {
   tick(t) {
     this.raf = 0;
     if (!this.visible || !this.onScreen) return;
-    if (t - this.last >= FRAME_MS || this.still) {
+    // (behind other windows it draws only when asked to, e.g. after a resize: the same frame again)
+    if (t - this.last >= FRAME_MS || this.still || !this.front) {
       this.last = t;
       this.draw(this.still ? 0 : this.now());
     }
-    if (this.busy(this.now())) this.raf = this.win.requestAnimationFrame(this.tick);
+    if (this.front && this.busy(this.now()) && !this.raf && !this.timer) {
+      this.timer = frameAfter(this.win, this.last, t, () => {
+        this.timer = 0;
+        this.raf = this.win.requestAnimationFrame(this.tick);
+      });
+    }
   }
 
   stop() {
     if (this.raf) this.win.cancelAnimationFrame(this.raf);
+    if (this.timer) this.win.clearTimeout(this.timer);
     this.raf = 0;
+    this.timer = 0;
   }
 
   /** One frame at time `t` (ms). */
@@ -380,7 +443,7 @@ export class DotEngine {
   stats() {
     let g = 0;
     for (const m of this.mask) g += m;
-    return { dots: this.xs.length, glyph: g, running: this.raf !== 0 };
+    return { dots: this.xs.length, glyph: g, running: this.raf !== 0 || this.timer !== 0 };
   }
 }
 
@@ -427,6 +490,7 @@ export function mountDotField(canvas, opts = {}, { label } = {}) {
   win.document.addEventListener("visibilitychange", onVisibility);
   cleanups.push(() => win.document.removeEventListener("visibilitychange", onVisibility));
   onVisibility();
+  cleanups.push(watchFront(win, (front) => e.setFront(front)));
 
   const motion = media(win, "(prefers-reduced-motion: reduce)");
   const onMotion = () => e.setReducedMotion(reducedMotion(win));

@@ -21,13 +21,16 @@
  * and the dots near it brighten and lean away, like the dot field's.
  * Drag or arrow keys orbit it; 0 resets. Under prefers-reduced-motion: no
  * entrance, no lean, no morphing; drag and keys still work, because the
- * person moves it. Stops when hidden or scrolled away.
+ * person moves it. Stops when hidden or scrolled away, and stands still where
+ * it was while its window is behind other windows (dots.js, watchFront).
  *
  * OmniDraw's addition: `morph: ["planes", "bust", "tetrahedron", …]` makes the
  * object a shape-shifter. It holds each shape for a few seconds, then every dot
  * travels to its place in the next one (staggered, with a little swirl), and it
- * sways slowly so each shape reads as 3D. At most ~30 frames a second.
+ * sways slowly so each shape reads as 3D. At most ~30 frames a second, with a
+ * timer waiting out the time between two of them.
  */
+import { frameAfter, watchFront } from "./dots.js";
 
 const STEPS = 8;
 const TAU = Math.PI * 2;
@@ -369,6 +372,11 @@ export class DotObject {
     this.canvas = canvas;
     this.ctx = ctx;
     this.win = win;
+    // in a window behind others it stands still: its clock stops (`frozeAt`) and, once in front again,
+    // goes on from there (`away` is the time it spent behind)
+    this.front = true;
+    this.frozeAt = 0;
+    this.away = 0;
     this.opts = { dot: 2.2, yaw: 0.65, pitch: 0.42, scale: 0.38, entrance: true, hold: 4200, morphMs: 1700, ...opts };
     const shape = this.opts.shape ?? "sphere";
     const list = (this.opts.morph ?? []).filter((name) => MORPHS[name]);
@@ -389,12 +397,12 @@ export class DotObject {
     }
     this.n = this.pts.length / 3;
     this.shapeIndex = 0;
-    this.phase = { morphing: false, since: win.performance.now(), from: null, to: null };
+    this.phase = { morphing: false, since: this.now(), from: null, to: null };
     this.pose = { yaw: this.opts.yaw, pitch: this.opts.pitch, dot: this.shapes ? this.shapes[0].dot : 1, shade: this.shapes ? this.shapes[0].shade : 0 }; // the shape's own best angle, dot size and lighting (they ease between shapes)
     this.normals = this.shapes ? Float32Array.from(this.shapes[0].normals) : null;
     this.weights = this.shapes ? Float32Array.from(this.shapes[0].weights) : null; // how much each dot shows
     this.pointer = null; // in canvas px, while it is over the object
-    this.swayFrom = win.performance.now();
+    this.swayFrom = this.now();
     this.seeds = Float32Array.from({ length: this.n }, (_, i) => hash(i));
     this.level = new Uint8Array(this.n);
     this.sx = new Float32Array(this.n);
@@ -413,11 +421,12 @@ export class DotObject {
       }
     }
     this.lean = { x: 0, y: 0, tx: 0, ty: 0 }; // pointer parallax, eased
-    this.born = this.opts.entrance && !this.still ? win.performance.now() : -Infinity;
+    this.born = this.opts.entrance && !this.still ? this.now() : -Infinity;
     this.colours = { ink: "#141414", signal: "#d71921" };
     this.w = this.h = 0;
     this.dpr = 1;
     this.raf = 0;
+    this.timer = 0; // waiting for the next frame to be due
     this.last = 0;
     this.visible = true;
     this.onScreen = true;
@@ -441,7 +450,7 @@ export class DotObject {
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
     // (a canvas is blank after a resize: draw now, so it never flashes empty while it is being moved)
-    if (w && h && this.visible) this.draw(this.win.performance.now());
+    if (w && h && this.visible) this.draw(this.now());
     this.wake();
   }
 
@@ -455,7 +464,7 @@ export class DotObject {
     if (!this.shapes) return;
     const i = name ? this.shapes.findIndex((s) => s.name === name) : (this.shapeIndex + 1) % this.shapes.length;
     if (i < 0 || (i === this.shapeIndex && !this.phase.morphing)) return;
-    this.phase = { morphing: true, since: this.win.performance.now(), from: Float32Array.from(this.pts), to: this.shapes[i].pts, fromW: Float32Array.from(this.weights), toW: this.shapes[i].weights, fromN: Float32Array.from(this.normals), toN: this.shapes[i].normals, fromPose: { ...this.pose }, toPose: this.shapes[i] };
+    this.phase = { morphing: true, since: this.now(), from: Float32Array.from(this.pts), to: this.shapes[i].pts, fromW: Float32Array.from(this.weights), toW: this.shapes[i].weights, fromN: Float32Array.from(this.normals), toN: this.shapes[i].normals, fromPose: { ...this.pose }, toPose: this.shapes[i] };
     this.shapeIndex = i;
     this.canvas.dataset.shape = this.shapes[i].name;
     if (this.still) this.finishMorph();
@@ -467,7 +476,7 @@ export class DotObject {
     this.weights.set(this.phase.toW);
     this.normals.set(this.phase.toN);
     this.pose = { yaw: this.phase.toPose.yaw, pitch: this.phase.toPose.pitch, dot: this.phase.toPose.dot, shade: this.phase.toPose.shade };
-    this.phase = { morphing: false, since: this.win.performance.now(), from: null, to: null };
+    this.phase = { morphing: false, since: this.now(), from: null, to: null };
   }
 
   /** Moves the dots along: holds a shape, then sends each dot to its place in the next. */
@@ -511,9 +520,30 @@ export class DotObject {
     this.wake();
   }
 
+  /** Its clock: it stands still while its window is behind others. */
+  now() {
+    return (this.front ? this.win.performance.now() : this.frozeAt) - this.away;
+  }
+
+  /** Whether its window is the one in front: behind others it shows the frame it was at, and moves on from there once in front again. */
+  setFront(front) {
+    if (front === this.front) return;
+    const at = this.win.performance.now();
+    if (front) this.away += at - this.frozeAt;
+    else {
+      this.frozeAt = at;
+      this.pointer = null;
+      this.lean.tx = this.lean.ty = 0;
+    }
+    this.front = front;
+    this.stop();
+    this.last = 0;
+    this.wake();
+  }
+
   /** Pointer in client coords (null = left): leans the object a few degrees. */
   point(cx, cy) {
-    if (this.still) return;
+    if (this.still || !this.front) return;
     if (cx === null) {
       this.lean.tx = this.lean.ty = 0;
       this.pointer = null;
@@ -548,8 +578,8 @@ export class DotObject {
   }
 
   wake() {
-    if (this.raf || !this.visible || !this.onScreen || !this.w || !this.h) {
-      if (this.raf && (!this.visible || !this.onScreen)) this.stop();
+    if (this.raf || this.timer || !this.visible || !this.onScreen || !this.w || !this.h) {
+      if ((this.raf || this.timer) && (!this.visible || !this.onScreen)) this.stop();
       return;
     }
     this.raf = this.win.requestAnimationFrame(this.tick);
@@ -557,27 +587,39 @@ export class DotObject {
 
   stop() {
     if (this.raf) this.win.cancelAnimationFrame(this.raf);
+    if (this.timer) this.win.clearTimeout(this.timer);
     this.raf = 0;
+    this.timer = 0;
+  }
+
+  /** The next frame: straight away while it turns in or leans, and once it has settled, when the next is due (see frameAfter). */
+  next(t, settled) {
+    // (one loop only: a morph that began in this frame has asked for the next one already, see morphTo)
+    if (this.raf || this.timer) return;
+    const ask = () => {
+      this.timer = 0;
+      this.raf = this.win.requestAnimationFrame(this.tick);
+    };
+    if (settled && this.last) this.timer = frameAfter(this.win, this.last, t, ask);
+    else ask();
   }
 
   tick(t) {
     this.raf = 0;
     if (!this.visible || !this.onScreen) return;
     // a shape-shifter keeps to the dot field's budget (~30 frames a second) once it has turned in
-    const settled = this.live && this.win.performance.now() - this.born > ENTER_MS + 200;
-    if (settled && this.last && t - this.last < FRAME_MS) {
-      this.raf = this.win.requestAnimationFrame(this.tick);
-      return;
-    }
-    const dt = Math.min(64, t - (this.last || t));
+    const settled = this.live && this.now() - this.born > ENTER_MS + 200;
+    // (behind other windows it draws only when asked to, e.g. after a resize: the same frame again)
+    if (this.front && settled && this.last && t - this.last < FRAME_MS) return this.next(t, settled);
+    const dt = this.front ? Math.min(64, t - (this.last || t)) : 0;
     this.last = t;
     const k = 1 - Math.exp(-dt / 120); // lean settles in ~360 ms
     this.lean.x += (this.lean.tx - this.lean.x) * k;
     this.lean.y += (this.lean.ty - this.lean.y) * k;
-    const now = this.win.performance.now();
+    const now = this.now();
     this.advance(now);
     this.draw(now);
-    if (this.busy(now)) this.raf = this.win.requestAnimationFrame(this.tick);
+    if (this.front && this.busy(now)) this.next(t, settled);
     else this.last = 0;
   }
 
@@ -702,6 +744,7 @@ export function mountDotObject(canvas, opts = {}) {
     o.visible = win.document.visibilityState !== "hidden";
     o.wake();
   });
+  off.push(watchFront(win, (front) => o.setFront(front)));
   const motion = media(win, "(prefers-reduced-motion: reduce)");
   on(motion, "change", () => o.setReducedMotion(reduced(win)));
   on(media(win, "(prefers-color-scheme: dark)"), "change", () => o.readColours());

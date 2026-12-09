@@ -3,6 +3,7 @@
 // and receives host messages as window "message" events. This recreates both
 // over Electron IPC, so the page and the Draw.AI draw.io plugin run unchanged.
 import { contextBridge, ipcRenderer } from "electron";
+import "./front";
 
 let state: unknown;
 const api = {

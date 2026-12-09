@@ -24,6 +24,7 @@ import { galleries } from "./workshop";
 import { WorkshopWindow } from "./workshop/workshopWindow";
 import { StaticServer } from "./staticServer";
 import { errorDetails, RunLog } from "./runLog";
+import { tellFront } from "./windowFront";
 
 app.setName("OmniDraw");
 /**
@@ -645,6 +646,8 @@ app.on("will-quit", () => {
 app.on("quit", (_e, code) => runLog.end("quit", { code, pid: process.pid }));
 process.on("uncaughtExceptionMonitor", (e, origin) => runLog.write("error in the app's main process", { ...errorDetails(e), origin, pid: process.pid }));
 process.on("unhandledRejection", (e) => runLog.write("a failure nothing handled", { ...errorDetails(e), pid: process.pid }));
+// (a window of one page: its page hears whether it is in front; the diagram and drawing windows tell their own pages)
+app.on("browser-window-created", (_e, win) => tellFront(win, [win.webContents]));
 app.on("render-process-gone", (_e, contents, details) => runLog.write("a window's page ended", { reason: details.reason, code: details.exitCode, page: pageName(contents.getURL()), pid: process.pid }));
 app.on("child-process-gone", (_e, details) => runLog.write("a helper process ended", { type: details.type, reason: details.reason, code: details.exitCode, name: details.name, pid: process.pid }));
 
