@@ -131,15 +131,14 @@ export function parseArm(file: string, text: string, doc: any): { group: IacGrou
 		if (m) return flat.find((f) => norm(f.type) === norm(m[1]) && norm(armName(f.nameExpr)) === norm(m[2]));
 		return flat.find((f) => norm(armName(f.nameExpr)) === norm(armName(d)) || norm(f.nameExpr) === norm(d));
 	};
-	// Lines: the n-th occurrence of each "type" value, in order.
-	const typeSeen = new Map<string, number>();
+	// Lines: the n-th occurrence of each "type" value, in order. Each type's search goes on from
+	// where the one before it stopped (the same steps as searching n times from the start).
+	const typeSearch = new Map<string, RegExp>();
 	const lineOf = (f: Flat): number => {
 		const raw = String(f.res.type);
-		const nth = (typeSeen.get(raw) ?? 0) + 1;
-		typeSeen.set(raw, nth);
-		const re = new RegExp(`"type"\\s*:\\s*"${raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`, "g");
-		let m: RegExpExecArray | null = null;
-		for (let k = 0; k < nth; k++) m = re.exec(text);
+		let re = typeSearch.get(raw);
+		if (!re) typeSearch.set(raw, (re = new RegExp(`"type"\\s*:\\s*"${raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`, "g")));
+		const m = re.exec(text);
 		return m ? lineAt(text, m.index) : 1;
 	};
 	const resources: IacResource[] = [];

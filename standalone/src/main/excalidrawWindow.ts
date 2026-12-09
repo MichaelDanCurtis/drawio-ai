@@ -444,10 +444,7 @@ export class ExcalidrawWindow implements DocumentWindow {
 
 	// ----- the chat -----
 
-	/**
-	 * The chat panel is the app's (chat.html), but no agent is started for it here and it is given
-	 * no tools: those draw in draw.io. It says so, and still closes, resizes and opens Settings.
-	 */
+	/** The chat panel's messages, for its controller (its agent works on this drawing with excalidrawTools.ts's tools). */
 	private onChatMessage(msg: any): void {
 		void this.chat.onMessage(msg);
 	}

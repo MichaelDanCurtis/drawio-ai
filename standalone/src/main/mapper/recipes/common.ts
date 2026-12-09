@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as yaml from "js-yaml";
 import * as path from "path";
 import { parseRepository, repositoryLabel } from "../repository";
-import type { CollectContext, FieldDef, MapInput } from "../types";
+import type { CollectContext, FieldDef, MapFinding, MapGraph, MapInput } from "../types";
 import { MapperError } from "../types";
 
 /**
@@ -205,6 +205,39 @@ export function digDeeperRequest(what: string, shapes: { label: string; data: Re
 	return agentRequest(
 		`${roots.length ? `The map was made from ${roots.map((r) => `"${r}"`).join(", ")}; paths in the shapes' data are relative to it. ` : ""}Dig deeper into these ${what} on the map${question.trim() ? `: ${question.trim()}` : "."} Investigate them read-only, then add what matters to the map (details, missing dependencies, connections, risks) next to the shapes it concerns, as pending changes.\n\nSelected shapes:\n${listed}${shapes.length > 60 ? `\n… and ${shapes.length - 60} more` : ""}`
 	);
+}
+
+/** Line numbers (1-based) by offset, from a table of where each line starts (files can be large). */
+export function lineIndex(text: string): (index: number) => number {
+	const starts = [0];
+	for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) starts.push(i + 1);
+	return (index) => {
+		let lo = 0;
+		let hi = starts.length - 1;
+		while (lo < hi) {
+			const mid = (lo + hi + 1) >> 1;
+			if (starts[mid] <= index) lo = mid;
+			else hi = mid - 1;
+		}
+		return lo + 1;
+	};
+}
+
+const SEVERITY_ORDER: Record<MapFinding["severity"], number> = { high: 0, medium: 1, low: 2, info: 3 };
+
+/** Findings whose shapes are on the map (others are dropped), one per id, most severe first. */
+export function keepOnMap(findings: MapFinding[], graph: MapGraph | undefined): MapFinding[] {
+	if (!graph) return [];
+	const ids = new Set(graph.nodes.map((n) => n.id));
+	const seen = new Set<string>();
+	const out: MapFinding[] = [];
+	for (const f of findings) {
+		const nodeIds = [...new Set(f.nodeIds.filter((id) => ids.has(id)))];
+		if (!nodeIds.length || seen.has(f.id)) continue;
+		seen.add(f.id);
+		out.push({ ...f, nodeIds });
+	}
+	return out.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.id.localeCompare(b.id));
 }
 
 /** Short, stable ids from arbitrary strings (for node ids that become XML attributes). */

@@ -10,7 +10,7 @@
  */
 import * as fs from "fs";
 import * as path from "path";
-import { readFiles, slug, type FoundFile, loadYaml, loadYamlAll } from "../common";
+import { readFiles, slug, type FoundFile, lineIndex, loadYaml, loadYamlAll } from "../common";
 import { hardcodedSecret, k8sObjectLine, keyLine, lineMatching, secretLine } from "./health";
 import {
 	type Address,
@@ -166,11 +166,6 @@ const RUNTIME: [RegExp, string][] = [
 ];
 
 const norm = (s: string) => s.toLowerCase().replace(/^@[^/]+\//, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const lineAt = (text: string, index: number) => {
-	let n = 1;
-	for (let i = 0; i < index && i < text.length; i++) if (text.charCodeAt(i) === 10) n++;
-	return n;
-};
 const dirOf = (rel: string) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "");
 const reEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -959,22 +954,6 @@ export function stripComments(text: string, lang: Lang): string {
 	}
 	out.push(text.slice(last));
 	return out.join("");
-}
-
-/** Line numbers by offset, with a precomputed table (files can be large). */
-function lineIndex(text: string): (index: number) => number {
-	const starts = [0];
-	for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) starts.push(i + 1);
-	return (index) => {
-		let lo = 0;
-		let hi = starts.length - 1;
-		while (lo < hi) {
-			const mid = (lo + hi + 1) >> 1;
-			if (starts[mid] <= index) lo = mid;
-			else hi = mid - 1;
-		}
-		return lo + 1;
-	};
 }
 
 const PUBLIC_TLD = /\.(com|net|org|io|dev|app|cloud|ai|co|uk|de|fr|nl|us|eu|info|biz|me|tech|xyz|gov|edu|ca|au|jp|in|br|ch|se|no|es|it|pl|ru|cn|sh|so|to|tv|gg|ly|run|site|online|page|services|azure|aws|windows|amazonaws)$/i;

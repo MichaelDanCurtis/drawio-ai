@@ -227,20 +227,25 @@ export function layoutGraph(graph: MapGraph): Layout {
 		const layers: string[][] = [];
 		for (const n of items) (layers[layer.get(n.id)!] ??= []).push(n.id);
 		// Barycentre sweeps, down then up.
-		const neighbours = (v: string, dir: "up" | "down") => (dir === "up" ? preds.get(v)! : forward.filter(([a]) => a === v).map(([, b]) => b));
+		// (each node's successors, in the order of `forward`, gathered once rather than searched for on every comparison)
+		const succs = new Map<string, string[]>(items.map((n) => [n.id, []]));
+		for (const [a, b] of forward) succs.get(a)!.push(b);
+		const neighbours = (v: string, dir: "up" | "down") => (dir === "up" ? preds.get(v)! : succs.get(v)!);
 		for (let sweep = 0; sweep < 4; sweep++) {
 			const down = sweep % 2 === 0;
 			const seq = down ? layers.map((_, i) => i).slice(1) : layers.map((_, i) => i).reverse().slice(1);
 			for (const li of seq) {
 				const ref = layers[down ? li - 1 : li + 1];
-				if (!ref) continue;
+				if (!ref || layers[li].length < 2) continue;
 				const pos = new Map(ref.map((v, i) => [v, i]));
 				const bary = (v: string) => {
 					const ns = neighbours(v, down ? "up" : "down").filter((u) => pos.has(u));
 					return ns.length ? ns.reduce((a, u) => a + pos.get(u)!, 0) / ns.length : Number.POSITIVE_INFINITY;
 				};
+				// (worked out once per node for this layer; the sort only compares them)
+				const score = new Map(layers[li].map((v) => [v, bary(v)]));
 				layers[li] = [...layers[li]].sort((a, b) => {
-					const d = bary(a) - bary(b);
+					const d = score.get(a)! - score.get(b)!;
 					return Number.isFinite(d) && d !== 0 ? d : order.get(a)! - order.get(b)!;
 				});
 			}

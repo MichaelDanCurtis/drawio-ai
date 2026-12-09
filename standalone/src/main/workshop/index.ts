@@ -2,8 +2,7 @@ import { app } from "electron";
 import { settings, updateSettings, type GalleryConfig } from "../settings";
 import { workshopFetch } from "./fetch";
 import { GalleryService, type Insertable } from "./galleries";
-import { paletteItems as itemsForPalette, searchForEditor as searchGalleries, withDefaultGalleries } from "./palette";
-import type { GalleryItem } from "./sources";
+import { searchForEditor as searchGalleries } from "./palette";
 
 let service: GalleryService | undefined;
 
@@ -21,15 +20,6 @@ export function galleryConfigs(): GalleryConfig[] {
 
 export function saveGalleries(list: GalleryConfig[]): void {
 	updateSettings({ workshop: { ...settings().workshop, galleries: list } });
-}
-
-export function restoreDefaultGalleries(): void {
-	saveGalleries(withDefaultGalleries(galleryConfigs()));
-}
-
-/** A gallery's first page for the shapes sidebar (see palette.ts). */
-export function paletteItems(g: GalleryConfig, max = 36): Promise<GalleryItem[]> {
-	return itemsForPalette(galleries(), g, max);
 }
 
 /** Up to `limit` matches across the enabled galleries, ready for the editor (for draw.io's own search). */

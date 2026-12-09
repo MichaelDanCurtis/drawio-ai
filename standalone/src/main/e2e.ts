@@ -955,6 +955,10 @@ async function runLive(w: DiagramWindow, server: StaticServer, config: E2eConfig
 	await waitFor(() => ended3, 10_000);
 	log("liveHostClosedWindow", { boardWhenTheWindowWasGone: goneAtClose, guestTold: ended3 });
 	if (goneAtClose !== 404) throw new Error("The board outlived its host's window.");
+	// (a closed window's editor page goes with it: what was kept for that page held the whole window in memory)
+	const closedPage = (await fetch(`${server.base}/editor/${hostWin.id}.html`)).status;
+	log("closedWindowPage", closedPage);
+	if (closedPage !== 404) throw new Error("A closed window's editor page is still served, and the window kept in memory with it.");
 	// A window closed while sharing is still starting (the server is making the board): it waits, and
 	// the board that was made is closed with it rather than left behind.
 	const early = await DiagramWindow.open(server, undefined, { xml: await w.client.getXml(), name: "A third diagram" });
@@ -1589,6 +1593,10 @@ async function runPolish(w: DiagramWindow, server: StaticServer, config: E2eConf
 		await wait("the chat to toggle", async () => (w as any).dock.visible !== chatBefore);
 		const closedAfterPick: boolean = await ed.executeJavaScript(`!document.querySelector(".omni-appmenu, .omni-appmenu-panel")`);
 		w.toggleChat();
+		// (the chat coming back takes the keyboard and narrows the editor, and the bar closes on either: the
+		// editor is let see both before the logo is clicked, or the click can land first and the bar close under it)
+		if ((w as any).dock.visible) await wait("the editor to give the keyboard to the chat", async () => !(await ed.executeJavaScript(`document.hasFocus()`)));
+		await ed.executeJavaScript(`Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 1000))]).then(() => true)`);
 		// Escape closes it again
 		await ed.executeJavaScript(`document.querySelector(".drawai-mark").click()`);
 		await wait("the logo's menu again", () => ed.executeJavaScript(`!!document.querySelector(".omni-appmenu button")`));

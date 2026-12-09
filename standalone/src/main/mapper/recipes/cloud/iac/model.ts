@@ -1,3 +1,5 @@
+import { lineIndex } from "../../common";
+
 /** What the IaC parsers find, whatever the tool. */
 
 export type Cloud = "aws" | "azure" | "gcp" | "other";
@@ -210,9 +212,13 @@ export function terraformCloud(type: string): Cloud {
 	return "other";
 }
 
-/** Line number (1-based) of an offset. */
+let lines: { text: string; at: (offset: number) => number } | undefined;
+
+/**
+ * Line number (1-based) of an offset. A file's resources are asked about one after another, so the
+ * table of where its lines start is kept for the text last asked about rather than counted again.
+ */
 export function lineAt(text: string, offset: number): number {
-	let n = 1;
-	for (let i = 0; i < offset && i < text.length; i++) if (text.charCodeAt(i) === 10) n++;
-	return n;
+	if (lines?.text !== text) lines = { text, at: lineIndex(text) };
+	return lines.at(offset);
 }
