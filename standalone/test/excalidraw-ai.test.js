@@ -403,6 +403,48 @@ test("the review counts what the user sees: a relabelled shape is one change, an
 	assert.equal(d.get("other").x, 500);
 });
 
+test("the review follows an element Excalidraw changes in place: the same object, a new version and nonce each time", () => {
+	const a = el("a", "rectangle", 0, 0, 100, 50, { version: 1, versionNonce: 11 });
+	const scene = new Map([["a", a]]);
+	const get = (id) => scene.get(id);
+	// (as Excalidraw's mutateElement does)
+	let nonce = 100;
+	const mutate = (e, changes) => Object.assign(e, changes, { version: e.version + 1, versionNonce: ++nonce });
+	const ledger = new ReviewLedger();
+	// the AI makes it blue (the page writes a new object)
+	const blue = { ...a, backgroundColor: "#1971c2", version: 2, versionNonce: 12 };
+	scene.set("a", blue);
+	ledger.changed("a", a, blue);
+	assert.deepEqual(ledger.summary(get), { added: 0, changed: 1, removed: 0 });
+	// the user drags it: the same object at every move, still pending, and the change shows it where it is
+	for (let x = 1; x <= 5; x++) {
+		mutate(blue, { x: x * 10 });
+		ledger.follow(get);
+		assert.deepEqual(ledger.summary(get), { added: 0, changed: 1, removed: 0 });
+		assert.equal(ledger.changes(get)[0].element.x, x * 10);
+	}
+	// puts it back as it was before the AI, in place: no longer pending
+	mutate(blue, { x: 0, backgroundColor: "transparent" });
+	ledger.follow(get);
+	assert.deepEqual(ledger.summary(get), { added: 0, changed: 0, removed: 0 });
+	// and makes it what the AI left it as (a redo), in place: pending again
+	mutate(blue, { backgroundColor: "#1971c2" });
+	ledger.follow(get);
+	assert.deepEqual(ledger.summary(get), { added: 0, changed: 1, removed: 0 });
+	// deletes it, in place: pending as removed, and Reject gives back the original
+	mutate(blue, { isDeleted: true });
+	ledger.follow(get);
+	assert.deepEqual(ledger.summary(get), { added: 0, changed: 0, removed: 1 });
+	const { restore } = ledger.revert();
+	assert.deepEqual([restore[0].x, restore[0].backgroundColor], [0, "transparent"]);
+	// (an element without a version is worked out each time: a change to it is seen too)
+	const plain = { id: "p", type: "rectangle", x: 0 };
+	const key = contentKey(plain);
+	plain.x = 1;
+	assert.notEqual(contentKey(plain), key);
+	assert.equal(differs(plain, { id: "p", type: "rectangle", x: 1 }), false);
+});
+
 test("what is attached to what is read from the lines and labels themselves", () => {
 	const elements = [
 		el("box", "rectangle", 0, 0, 100, 50, { boundElements: [{ type: "arrow", id: "gone-arrow" }, { type: "arrow", id: "second" }, { type: "text", id: "label" }] }),

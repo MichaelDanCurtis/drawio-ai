@@ -5,8 +5,8 @@
  * Every few seconds the dots leave the square along curved, staggered paths and draw
  * something (a circle, a face, a diamond, a plus, a wave, a heart, a spiral), hold it,
  * and come back to the square. Only transforms move; nothing loops while it rests.
- * Under "reduce motion" it stays a still mark. It pauses while the page is hidden or the
- * mark is off screen.
+ * Under "reduce motion" it stays a still mark. It pauses while the page is hidden, the
+ * mark is off screen, or its window is behind other windows.
  *
  * A classic script: window.DrawAIBrandmark.mount(element, options) fills `element` with
  * an SVG and returns { destroy() }. Options: size (px, default 18), on / off / signal
@@ -186,8 +186,8 @@
 		function wait(ms, then) {
 			timer = setTimeout(function tick() {
 				if (destroyed) return;
-				// hold still (and spend nothing) while hidden or off screen
-				if (hidden || !visible) { timer = setTimeout(tick, 1000); return; }
+				// hold still (and spend nothing) while hidden, off screen, or in a window behind others (dots.js, watchFront)
+				if (hidden || !visible || document.documentElement.dataset.window === "back") { timer = setTimeout(tick, 1000); return; }
 				then();
 			}, ms);
 		}

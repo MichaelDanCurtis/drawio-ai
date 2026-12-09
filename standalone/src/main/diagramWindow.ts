@@ -34,6 +34,7 @@ import type { Insertable } from "./workshop/galleries";
 import type { StaticServer } from "./staticServer";
 import { LiveShare } from "./live/liveShare";
 import { parseBoardLink, serverOrigin, type BoardLink } from "./live/protocol";
+import { tellFront } from "./windowFront";
 
 const DIAGRAM_EXTS = ["drawio", "dio", "drawio.svg", "drawio.png", "dio.svg", "dio.png", "xml", "svg", "png"];
 let nextId = 1;
@@ -243,6 +244,7 @@ export class DiagramWindow implements DocumentWindow {
 		this.chatView = new WebContentsView({ webPreferences: prefs("preload-chat.js") });
 		this.win.contentView.addChildView(this.editorView);
 		this.win.contentView.addChildView(this.chatView);
+		tellFront(this.win, [this.editorView.webContents, this.chatView.webContents]);
 		this.dock = new ChatDock(this.win, this.editorView, this.chatView, { hidden: () => this.presenting, changed: () => this.sendEditorPrefs() });
 		DiagramWindow.byEditor.set(this.editorView.webContents.id, this);
 		DiagramWindow.byChat.set(this.chatView.webContents.id, this);

@@ -11,6 +11,7 @@ import { DiagramWindow } from "./diagramWindow";
 import type { E2eConfig } from "./e2e";
 import { EXCALIDRAW_SOURCE, parseScene, readScene, sniffExcalidraw } from "./excalidrawFile";
 import { runDrawingAi } from "./e2eExcalidrawAi";
+import { runReviewWork } from "./e2eRender";
 import { ExcalidrawWindow } from "./excalidrawWindow";
 import { updateSettings } from "./settings";
 import type { StaticServer } from "./staticServer";
@@ -461,6 +462,7 @@ export async function runExcalidraw(server: StaticServer, config: E2eConfig, log
 
 	// ----- the agents' tools for a drawing, the review of their changes, and the chat -----
 	await runDrawingAi(server, config, log, watch, sample);
+	await runReviewWork(server, log);
 
 	// ----- nothing was asked of the network, and the pages had nothing to complain about -----
 	log("refusedRequests", refused);

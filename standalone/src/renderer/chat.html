@@ -19,6 +19,7 @@
 <link rel="stylesheet" nonce="$$nonce$$" href="/ui/app.css">
 <script nonce="$$nonce$$" src="/ui/icons.js"></script>
 <script nonce="$$nonce$$" src="/ui/tips.js"></script>
+<script nonce="$$nonce$$" src="/ui/markdown.js"></script>
 <style nonce="$$nonce$$">
 	body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; border-left: 1px solid var(--border); position: relative; }
 	body.side-left { border-left: 0; border-right: 1px solid var(--border); }
@@ -337,43 +338,12 @@
 	const $ = (id) => document.getElementById(id);
 	const messages = $("messages"), input = $("input"), empty = $("empty");
 	let state = { transcript: [], busy: false };
-	let lastAssistant = null, lastAssistantText = "";
+	// the reply being written: its text, how much of it is drawn for good, and the nodes of the rest
+	let lastAssistant = null, lastAssistantText = "", lastAssistantDone = 0, lastAssistantTail = [];
 	const toolEls = new Map();
 
-	function escapeHtml(s) {
-		return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-	}
-
-	// Minimal, safe markdown: everything is escaped first, then a few constructs are re-introduced.
-	function renderMarkdown(src) {
-		const blocks = src.split(/```/);
-		let html = "";
-		blocks.forEach((block, i) => {
-			if (i % 2 === 1) {
-				const code = block.replace(/^[\w-]*\n/, "");
-				html += "<pre><code>" + escapeHtml(code) + "</code></pre>";
-				return;
-			}
-			const paragraphs = block.split(/\n{2,}/);
-			for (const para of paragraphs) {
-				if (!para.trim()) continue;
-				const lines = para.split("\n");
-				if (lines.every((l) => /^\s*([-*]|\d+\.)\s+/.test(l) || !l.trim())) {
-					html += "<ul>" + lines.filter((l) => l.trim()).map((l) => "<li>" + inline(l.replace(/^\s*([-*]|\d+\.)\s+/, "")) + "</li>").join("") + "</ul>";
-				} else {
-					html += "<p>" + lines.map(inline).join("<br>") + "</p>";
-				}
-			}
-		});
-		return html;
-	}
-	function inline(s) {
-		return escapeHtml(s)
-			.replace(/`([^`]+)`/g, "<code>$1</code>")
-			.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-			.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
-			.replace(/(^|\s)_([^_]+)_(?=\s|$|[.,])/g, "$1<em>$2</em>");
-	}
+	// the chat's markdown, and what a reply streaming in has finished (ui/markdown.js)
+	const { render: renderMarkdown, finishedUpTo } = window.DrawAIMarkdown;
 
 	function scrollDown() { messages.scrollTop = messages.scrollHeight; }
 
@@ -406,6 +376,8 @@
 			el.innerHTML = renderMarkdown(item.text);
 			lastAssistant = el;
 			lastAssistantText = item.text;
+			lastAssistantDone = 0;
+			lastAssistantTail = [...el.childNodes];
 		} else if (item.kind === "tool") {
 			el.className = "tool " + item.status;
 			const dot = document.createElement("span");
@@ -423,7 +395,7 @@
 			el.className = "thought";
 			el.dataset.raw = item.text;
 			el.textContent = item.text.trim();
-			el.title = item.text;
+			el.title = el.textContent;
 			lastThought = el;
 			lastAssistant = null;
 		} else if (item.kind === "report") {
@@ -564,12 +536,22 @@
 		scrollDown();
 	}
 
+	// A reply as it streams in: what it has finished is drawn once, and only the paragraph it is still
+	// writing is drawn again with each piece. It shows what drawing the whole reply would show.
 	function appendText(text) {
 		if (!lastAssistant) {
 			addItem({ kind: "assistant", text: "" });
 		}
 		lastAssistantText += text;
-		lastAssistant.innerHTML = renderMarkdown(lastAssistantText);
+		const done = finishedUpTo(lastAssistantText, lastAssistantDone);
+		for (const n of lastAssistantTail) n.remove();
+		if (done > lastAssistantDone) {
+			lastAssistant.insertAdjacentHTML("beforeend", renderMarkdown(lastAssistantText.slice(lastAssistantDone, done)));
+			lastAssistantDone = done;
+		}
+		const kept = lastAssistant.childNodes.length;
+		lastAssistant.insertAdjacentHTML("beforeend", renderMarkdown(lastAssistantText.slice(done)));
+		lastAssistantTail = [...lastAssistant.childNodes].slice(kept);
 		scrollDown();
 	}
 
@@ -997,8 +979,10 @@
 		const m = e.data;
 		switch (m.type) {
 			case "state": {
-				const transcriptChanged = m.state.transcriptVersion !== state.transcriptVersion;
-				state = m.state;
+				// (the transcript comes only when it is not the one this page has: a state without it leaves the
+				// page's own, and its version, as they are)
+				const transcriptChanged = !!m.state.transcript && m.state.transcriptVersion !== state.transcriptVersion;
+				state = m.state.transcript ? m.state : { ...m.state, transcript: state.transcript, transcriptVersion: state.transcriptVersion };
 				if (transcriptChanged) renderAll();
 				renderChrome();
 				break;
@@ -1028,9 +1012,17 @@
 			case "tool": {
 				const t = toolEls.get(m.id);
 				if (t) { t.el.className = "tool " + m.status; t.label.textContent = m.summary; }
+				const item = state.transcript.find((x) => x.kind === "tool" && x.id === m.id);
+				if (item) { item.status = m.status; item.summary = m.summary; }
 				break;
 			}
-			case "busy": setBusy(m.busy); break;
+			case "busy": {
+				setBusy(m.busy);
+				// (once a request ends, its thoughts show from their start, as a chat drawn anew shows them:
+				// while they were written they showed their latest lines)
+				if (!m.busy) for (const el of messages.querySelectorAll(".thought")) el.scrollTop = 0;
+				break;
+			}
 			case "focusInput": input.focus(); break;
 			case "addImages": (m.images || []).forEach((img) => addImageDataUrl("data:" + img.mimeType + ";base64," + img.base64)); input.focus(); break;
 		}
