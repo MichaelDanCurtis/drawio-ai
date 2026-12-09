@@ -160,6 +160,8 @@ export async function runLivePointers(host: DiagramWindow, guest: DiagramWindow,
 		await pause(500);
 		log("livePointers", { moves: 60, ...afterMoves, rectSeen });
 		if (!cursorSeen || !rectSeen) throw new Error(`The guest's ${cursorSeen ? "selection rectangle" : "pointer"} did not reach the host.`);
+		// (nobody came or went: the host's title, Go live window and menu have nothing new to show)
+		if (afterMoves.liveChanged) throw new Error(`The guest's pointer moves told the host's window ${afterMoves.liveChanged} time(s) that its sharing changed.`);
 	} finally {
 		client.updateLiveshareViewState = show;
 		host.win.setTitle = setTitle;
