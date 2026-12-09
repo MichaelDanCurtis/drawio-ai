@@ -1,6 +1,7 @@
-import OpenAI from "openai";
+import type OpenAI from "openai";
 import { ApiError, MAX_TOOL_ROUNDS, NO_PICTURE, providerSaid, quoted, type ApiChat, type ApiChatOptions, type ApiImage, type ApiModel, type ApiProvider, type ApiStop } from "./chat";
 import { withoutProviderEnv } from "./env";
+import { openAiSdk } from "./sdks";
 
 /**
  * OpenAI's models through its API. The Responses API is used (OpenAI recommends it for new
@@ -15,12 +16,13 @@ export const OPENAI_BASE = "https://api.openai.com/v1";
  * (Also for the providers that speak OpenAI's protocol at an address of their own.)
  */
 export function openAiClient(apiKey: string, baseURL: string, fetch?: typeof globalThis.fetch): OpenAI {
-	return withoutProviderEnv(() => new OpenAI({ apiKey, baseURL, organization: null, project: null, adminAPIKey: null, webhookSecret: null, maxRetries: 2, logLevel: "warn", ...(fetch ? { fetch } : {}) }));
+	return withoutProviderEnv(() => new (openAiSdk())({ apiKey, baseURL, organization: null, project: null, adminAPIKey: null, webhookSecret: null, maxRetries: 2, logLevel: "warn", ...(fetch ? { fetch } : {}) }));
 }
 
 /** What went wrong, in words for the user (`who` is the provider's name). */
 export function explainOpenAi(e: unknown, who: string, apiKey: string): Error {
 	if (e instanceof ApiError) return e;
+	const OpenAI = openAiSdk();
 	const said = quoted(providerSaid(e), apiKey);
 	if (e instanceof OpenAI.AuthenticationError) {
 		// (a key that is real but restricted is answered the same way as one that is not a key)
@@ -136,7 +138,7 @@ function chat(o: ApiChatOptions): ApiChat {
 				if (signal.aborted) return "cancelled";
 				// (a request the API calls malformed may be so because of what it goes on from, and an answer that
 				// was not kept cannot be gone on from at all: start over rather than fail for good)
-				if (e instanceof OpenAI.BadRequestError || (e instanceof OpenAI.APIError && notKept(providerSaid(e)))) previous = undefined;
+				if (e instanceof openAiSdk().BadRequestError || (e instanceof openAiSdk().APIError && notKept(providerSaid(e)))) previous = undefined;
 				throw explainOpenAi(e, "OpenAI", o.apiKey);
 			}
 		},

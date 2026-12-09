@@ -1,6 +1,7 @@
-import OpenAI from "openai";
+import type OpenAI from "openai";
 import { ApiError, MAX_TOOL_ROUNDS, NO_PICTURE, type ApiChat, type ApiChatOptions, type ApiImage, type ApiStop } from "./chat";
 import { dataUrl, explainOpenAi, openAiClient } from "./openai";
+import { openAiSdk } from "./sdks";
 
 /**
  * A conversation over OpenAI's chat-completions protocol, which several providers speak at an
@@ -181,7 +182,7 @@ export function completionsChat(d: CompletionsDialect, o: ApiChatOptions): ApiCh
 				forget(undefined);
 				if (signal.aborted) return "cancelled";
 				// (a request the API calls malformed may be so because of what is kept: start over rather than fail for good)
-				if (e instanceof OpenAI.BadRequestError) messages.length = 1;
+				if (e instanceof openAiSdk().BadRequestError) messages.length = 1;
 				throw explainCompletions(d, e, o.apiKey);
 			}
 		},
