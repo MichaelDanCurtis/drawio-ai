@@ -356,8 +356,8 @@ export class DiagramWindow implements DocumentWindow {
 		if ("appearance" in patch || "chat" in patch) this.sendEditorPrefs();
 		if ("shapes" in patch || "workshop" in patch) this.sendShapes();
 		if ("sharing" in patch && this.loaded) this.client.aiNotesConfig({ author: _s.sharing.name });
-		// (a catalog-only change is a chat recording what its agent offers: nothing to redraw, unless
-		// this chat is answered through an API key, whose models are the ones the provider listed)
+		// (a catalog-only change is a chat recording what its agent offers: the chat redraws only where
+		// its picker lists those models, that is, an API key's chat or an agent not started yet)
 		if ("models" in patch || "agents" in patch || "appearance" in patch || "chat" in patch) this.chat.settingsChanged("agents" in patch);
 		else if ("modelCatalog" in patch) this.chat.catalogChanged();
 	}
