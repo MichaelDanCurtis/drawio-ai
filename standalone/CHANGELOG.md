@@ -18,7 +18,11 @@ A release about speed and size. Diagrams, maps and exports come out as before.
 - **Mapper.** Laying out a large map takes a fraction of the time (a lineage map of 2,000 nodes: 0.7 s to 11 ms), and so does finding the line numbers in a large Terraform or ARM file (5,000 resources: 4.3 s to 57 ms). The maps are the same.
 - **Home.** A drawing's card picture is made at the card's size after a save (about 50 ms where a large drawing took 400 ms), and a library whose documents have many versions is listed faster.
 - **Less work while you edit.** A diagram that is not shared no longer sends each mouse move to the app, and a diagram with no maps is no longer read whole after each edit. In a shared diagram (Go live), someone's pointer moving no longer refreshes the window's title, the Go live window and the menus; their pointers are drawn as before.
+- **A long reply streams without slowing the chat.** A reply that streams in was drawn again in full at every piece. Now what is finished is drawn once, and only the paragraph still being written is drawn again: a long reply into a long chat kept the chat busy for about 1.4 seconds in all, and now for about a quarter of a second. The end of a request no longer draws the whole chat again.
+- **The dots stand still in a window that is not in front.** While another window or another app is in front, the dots and the chat's shape-shifting object stop where they are, and go on from there when their window is in front again. The logo finishes the move it is making (about a second at most) and holds. A window behind others now spends almost nothing on them.
+- **Excalidraw review.** Dragging in a drawing with many of the AI's changes waiting for review takes about half the work at each move (measured with 400 shapes and 300 changes waiting).
 - **Fixed:** a gallery from a folder or library that could no longer be read (an ejected drive, a deleted file) was read again twice a second, and every window rebuilt its shapes each time. It is now tried again every 15 seconds, and its shapes stay meanwhile.
+- **Fixed:** the chat's shape-shifting object started one more animation loop at each change of shape (every six seconds or so), for as long as the chat stayed open.
 
 ## [0.4.6]
 
