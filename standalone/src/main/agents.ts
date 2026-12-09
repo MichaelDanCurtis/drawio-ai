@@ -136,6 +136,7 @@ function hasOauthAccount(file: string): boolean {
 
 let shellEnv: NodeJS.ProcessEnv | undefined;
 let shellEnvRead: Promise<NodeJS.ProcessEnv> | undefined;
+let inlineReads = 0;
 
 const ENV_MARKER = "__DRAWAI_ENV__";
 
@@ -192,7 +193,9 @@ export function agentEnvReady(): Promise<NodeJS.ProcessEnv> {
 		const { shell, args, env } = shellCommand(base);
 		shellEnvRead = new Promise((resolve) => {
 			// (a shell that fails or takes too long still leaves the app's own environment, with the usual install folders)
-			execFile(shell, args, { encoding: "utf8", timeout: 8000, env }, (_e, stdout) => resolve((shellEnv ??= withShellEnv(base, stdout))));
+			const child = execFile(shell, args, { encoding: "utf8", timeout: 8000, env }, (_e, stdout) => resolve((shellEnv ??= withShellEnv(base, stdout))));
+			// (nothing to read: a profile that reads its input gets to the end of it at once, as with spawnSync)
+			child.stdin?.end();
 		});
 	}
 	return shellEnvRead;
@@ -208,8 +211,14 @@ export function agentEnv(): NodeJS.ProcessEnv {
 	const base = ownEnv();
 	if (process.platform === "win32") return (shellEnv = base);
 	const { shell, args, env } = shellCommand(base);
+	inlineReads++;
 	const r = spawnSync(shell, args, { encoding: "utf8", timeout: 8000, env });
 	return (shellEnv = withShellEnv(base, r.stdout));
+}
+
+/** How many times the login shell was read here and now, holding up the app (the end-to-end run checks it). */
+export function agentEnvInlineReads(): number {
+	return inlineReads;
 }
 
 export function which(cmd: string, env = agentEnv()): string | undefined {

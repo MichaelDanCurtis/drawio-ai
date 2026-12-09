@@ -498,7 +498,9 @@ export class ChatController {
 		const pending = waited ? [] : [agentEnvKnown() ? undefined : agentEnvReady(), "npxPackage" in def.acp ? adaptersSettled() : undefined].filter((p) => !!p);
 		if (pending.length) {
 			const waiting: Promise<ChatSession | undefined> = Promise.all(pending).then(() => {
-				if (this.starting === waiting) this.starting = undefined;
+				// (a new chat, another agent or another folder meanwhile: what was waited for is not wanted any more)
+				if (this.starting !== waiting) return undefined;
+				this.starting = undefined;
 				this.refreshStatuses();
 				return this.ensureSession(true);
 			});
@@ -1059,7 +1061,7 @@ export class ChatController {
 				modelsLoading: starting,
 				// (what the picker says when it has nothing to list before the agent starts)
 				modelsLater: later && !status?.problem && !this.sessionError ? `Listed once ${this.agentLabel()} starts, with your first message` : undefined,
-				modelsError: this.sessionError ?? (!starting && !info && status?.problem ? status.problem.split("\n")[0] : undefined),
+				modelsError: this.sessionError ?? (!starting && !info && status?.problem ? (!status.installed ? `${this.agentLabel()} is not installed` : status.problem.split("\n")[0]) : undefined),
 				agentState: info && !trouble ? "ready" : starting ? "starting" : this.sessionError || status?.problem ? "problem" : "",
 				agentInfo: trouble
 					? trouble

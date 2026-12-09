@@ -2,7 +2,7 @@ import { app } from "electron";
 import * as fs from "fs";
 import { paths } from "./paths";
 import * as path from "path";
-import { AgentId } from "./agents";
+import { agentEnvInlineReads, agentEnvKnown, AgentId } from "./agents";
 import { DiagramWindow } from "./diagramWindow";
 import { exportDiagram } from "./exporter";
 import { diagramContent } from "./xmlContent";
@@ -113,6 +113,10 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 		const w = await DiagramWindow.open(server, config.file);
 		await w.whenLoaded();
 		log("loadedMs", Date.now() - t0);
+		// (the login shell is read in the background from launch on: the first window opened without
+		// waiting for it, and so did its chat)
+		log("shellEnv", { inlineReads: agentEnvInlineReads(), known: agentEnvKnown() });
+		if (agentEnvInlineReads()) throw new Error(`The login shell was read ${agentEnvInlineReads()} time(s) while the first window opened, holding the app up.`);
 		const diagnose = async (label: string) => {
 			w.traffic = new Map();
 			const wc = w.editorView.webContents;
