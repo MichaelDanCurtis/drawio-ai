@@ -35,10 +35,13 @@ Draw.loadPlugin((ui) => {
 	});
 
 	function getLabelTextOfCell(cell: any): string {
+		// A label can be HTML, and it comes from the diagram file, so it is parsed into a
+		// document of its own: there nothing is loaded and no handler runs (`<img onerror>`
+		// would, set as innerHTML here). An element that is not shown gives its textContent
+		// for innerText, so the text is the same as before.
 		const labelHtml = graph.getLabel(cell);
-		const el = document.createElement("html");
-		el.innerHTML = labelHtml; // label can be html
-		return el.innerText;
+		const doc = new DOMParser().parseFromString(String(labelHtml ?? ""), "text/html");
+		return doc.documentElement.textContent ?? "";
 	}
 
 	const selectionModel = graph.getSelectionModel();
