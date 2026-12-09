@@ -229,12 +229,17 @@ test("the maps on a page are only looked for where the folder keeps map records"
 	store.saveRecord(cwd, r);
 	assert.deepEqual((await service.pageRecords()).map((x) => x.id), [r.id]);
 	assert.equal(reads, 1, "with a record, the page is read and its map found");
-	// (a folder of records that can be read by name but not listed: the page is read as before)
-	fs.chmodSync(store.mapsDir(cwd), 0o300);
+	// (a folder of records that can be read by name but not listed: the page is read as before; the
+	// listing fails here by hand, as a folder's permissions would not stop it for root)
+	const readdirSync = fs.readdirSync;
+	fs.readdirSync = (dir, ...rest) => {
+		if (path.resolve(String(dir)) === path.resolve(store.mapsDir(cwd))) throw Object.assign(new Error("EACCES: permission denied, scandir"), { code: "EACCES" });
+		return readdirSync(dir, ...rest);
+	};
 	try {
 		assert.deepEqual((await service.pageRecords()).map((x) => x.id), [r.id]);
 		assert.equal(reads, 2, "a folder that cannot be listed: the page is read and its map found");
 	} finally {
-		fs.chmodSync(store.mapsDir(cwd), 0o755);
+		fs.readdirSync = readdirSync;
 	}
 });
