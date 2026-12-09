@@ -131,6 +131,8 @@ export class ChatController {
 	private version = ++versionCounter;
 	private session: ChatSession | undefined;
 	private starting: Promise<ChatSession | undefined> | undefined;
+	/** `starting` while it only waits for what an agent is started after (see ensureSession), before the agent is. */
+	private startWait: Promise<ChatSession | undefined> | undefined;
 	private sessionError: string | undefined;
 	private authMethods: acp.AuthMethod[] = [];
 	private statuses: Answerer[] = [];
@@ -504,7 +506,7 @@ export class ChatController {
 				this.refreshStatuses();
 				return this.ensureSession(true);
 			});
-			this.starting = waiting;
+			this.starting = this.startWait = waiting;
 			this.postState();
 			return waiting;
 		}
@@ -724,13 +726,13 @@ export class ChatController {
 				say({ kind: "error", text: error, action: this.errorAction(e) });
 				return;
 			}
-			if (!session?.info) return;
 			if (this.turnCancelled) {
-				// Stop was pressed while the agent was still starting: never send the request.
+				// Stop was pressed while the agent was still starting, or before it was: never send the request.
 				stop = "cancelled";
 				say({ kind: "error", text: "Stopped." });
 				return;
 			}
+			if (!session?.info) return;
 			client.aiSetStatus(true, `${session.label} is editing…`);
 			// (a window always has its document: one that is not saved yet has no file name, which must not read as "none open")
 			const context = this.mcp.describeContext(this.host.fileName() ?? unsaved(this.mcp.noun), selection);
@@ -837,6 +839,9 @@ export class ChatController {
 	public stop(): void {
 		if (!this.busy) return;
 		this.turnCancelled = true;
+		// (a request stopped while its agent still waited to be started: the agent is not started for it,
+		// the next request starts it)
+		if (this.starting && this.starting === this.startWait) this.starting = undefined;
 		this.session?.cancel();
 		for (const resolve of this.permissions.values()) resolve({ outcome: "cancelled" });
 	}
