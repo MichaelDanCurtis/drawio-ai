@@ -44,6 +44,20 @@ export class MapperService {
 
 	// ----- records -----
 
+	/**
+	 * Whether the diagram's folder may keep map records: false only where it is known to keep none
+	 * (no folder for them, or none in it). A folder that cannot be listed may still hold records
+	 * that can be read by name, so it counts as keeping some.
+	 */
+	private keepsRecords(): boolean {
+		try {
+			return fs.readdirSync(mapsDir(this.cwd)).some((n) => n.endsWith(".json"));
+		} catch (e) {
+			const code = (e as NodeJS.ErrnoException).code;
+			return code !== "ENOENT" && code !== "ENOTDIR";
+		}
+	}
+
 	/** This diagram's maps, newest first. */
 	public records(): MapRecord[] {
 		let names: string[] = [];
@@ -86,6 +100,9 @@ export class MapperService {
 
 	/** The maps drawn on the page shown in the editor. */
 	public async pageRecords(): Promise<MapRecord[]> {
+		// (where the folder keeps no map records, no map on the page has one: the page is not read in
+		// full for that, which the window's summary of its maps asks after every edit)
+		if (!this.keepsRecords()) return [];
 		const page = await mapsOnPage(this.host.client);
 		return [...page.maps.keys()].map((id) => loadRecord(this.cwd, id)).filter((r): r is MapRecord => !!r);
 	}

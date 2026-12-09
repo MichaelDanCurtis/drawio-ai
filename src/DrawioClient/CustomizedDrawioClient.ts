@@ -520,6 +520,14 @@ export class CustomizedDrawioClient extends DrawioClient<
 		this.sendCustomAction({ action: "liveNotice", text: text.slice(0, 300) });
 	}
 
+	/** Whether the editor reports this person's pointer and selection rectangle (on until this is called). */
+	public livePointers(on: boolean): void {
+		this.pointersOn = on;
+		this.sendCustomAction({ action: "livePointers", on });
+	}
+
+	private pointersOn: boolean | undefined;
+
 	protected async handleEvent(evt: CustomDrawioEvent): Promise<void> {
 		// The shared editor tools' messages. They are not consumed here: the desktop app,
 		// which uses this client too, takes them from onUnknownMessage (see the end).
@@ -562,6 +570,8 @@ export class CustomizedDrawioClient extends DrawioClient<
 				// (a page loaded again has the notes UI off until it is told)
 				if (this.notesConfig) this.sendCustomAction({ action: "aiNotesConfig", ...this.notesConfig });
 			}
+			// (a page loaded again reports the pointer until it is told otherwise)
+			if (evt.pluginId === "LiveShare" && this.pointersOn !== undefined) this.sendCustomAction({ action: "livePointers", on: this.pointersOn });
 			this.onCustomPluginLoadedEmitter.emit({ pluginId: evt.pluginId });
 		} else if (evt.event === "focusChanged") {
 			this.onFocusChangedEmitter.emit({ hasFocus: evt.hasFocus });

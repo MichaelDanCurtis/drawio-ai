@@ -532,6 +532,11 @@ function editorStub(diagram) {
 		liveNotice(text) {
 			client.notices.push(text);
 		},
+		/** Whether the editor is told to report the pointer: undefined until LiveShare says. */
+		pointers: undefined,
+		livePointers(on) {
+			client.pointers = on;
+		},
 		onPatch: event(),
 		onCursorChanged: event(),
 		onSelectedCellsChanged: event(),
@@ -610,6 +615,7 @@ test("what someone changes in the moment their diagram is being replaced is thei
 	};
 	const bo = await LiveShare.join({ client, remoteChanged() {}, changed() {}, log: (t) => log.push(t) }, b.link, { name: "Bo" });
 	assert.equal(bo.status, "live");
+	assert.equal(client.pointers, true, "while it is shared, the editor reports where his pointer is");
 	assert.equal(await bo.shared(3000), true);
 	await until(() => ann.session.revision === 1);
 	assert.deepEqual(client.calls.slice(0, 7), ["sync:true", "loading:true", "compose", "lock:true", "replace", "lock:false", "loading:false"], "the editor's tools are told for how long the diagram is not what it will be");
@@ -626,11 +632,13 @@ test("what someone changes in the moment their diagram is being replaced is thei
 	await until(() => ann.diagram.cells.a.label === "after");
 	await bo.stop();
 	assert.deepEqual(log, []);
+	assert.equal(client.pointers, false, "and once he has left, no longer");
 
 	// people on a diagram with several pages: each is drawn only for those who are on the same page
 	const diagram3 = new Diagram();
 	const client3 = editorStub(diagram3);
-	const dee = await LiveShare.join({ client: client3, remoteChanged() {}, changed() {}, log() {} }, b.link, { name: "Dee" });
+	let deeTold = 0;
+	const dee = await LiveShare.join({ client: client3, remoteChanged() {}, changed: () => deeTold++, log() {} }, b.link, { name: "Dee" });
 	client3.onLivePage.emit({ page: "p1" });
 	const drawn = () => {
 		const last = client3.shown.at(-1) ?? { cursors: [], selectedCells: [], selectedRectangles: [] };
@@ -643,6 +651,18 @@ test("what someone changes in the moment their diagram is being replaced is thei
 	assert.deepEqual(client3.shown.at(-1).lockedCells, [], "and the shape she holds there is not one of this page's");
 	ann.session.localPresence({ page: "p1", selected: ["p1/a"], ...where });
 	await until(() => drawn().join() === "1,1,1");
+	// Ann's pointer moves: it is drawn where it is now, and Dee's window (its title, the Go live window) is not told, as nobody came or went
+	const toldBefore = deeTold;
+	const shownBefore = client3.shown.length;
+	for (let x = 10; x <= 50; x += 10) ann.session.localPresence({ page: "p1", selected: ["p1/a"], ...where, cursor: { x, y: 2 } });
+	await until(() => client3.shown.at(-1).cursors[0]?.position.x === 50);
+	assert.ok(client3.shown.length > shownBefore);
+	assert.equal(deeTold, toldBefore, "a pointer that moves is not news to the window");
+	// someone comes: it is
+	const eve = await join(b.link, "Eve");
+	await until(() => deeTold > toldBefore);
+	eve.socket.close();
+	await until(() => !dee.people().some((p) => p.name === "Eve"));
 	// what she has selected is outlined in her colour, from what the board says she holds, and cannot be selected here
 	assert.deepEqual(client3.shown.at(-1).selectedCells.map((c) => [c.id, c.selectedCellIds]), [[String(ann.session.id), ["a"]]]);
 	assert.deepEqual(client3.shown.at(-1).lockedCells, ["a"]);

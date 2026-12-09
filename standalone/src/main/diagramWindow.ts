@@ -274,6 +274,9 @@ export class DiagramWindow implements DocumentWindow {
 			() => this.editorView.webContents.reload(),
 			() => "light"
 		);
+		// Where the pointer is and the selection rectangle are only of use to others while the diagram is
+		// shared: until then the editor does not send them, each move of the mouse (live/liveShare.ts turns them on).
+		this.client.livePointers(false);
 
 		this.toolbox = new DiagramToolbox(
 			() => this.editorHandle(),

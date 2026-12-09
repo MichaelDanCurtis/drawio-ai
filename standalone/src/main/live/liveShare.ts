@@ -127,6 +127,8 @@ export class LiveShare {
 	private socket: BoardSocket | undefined;
 	private readonly subscriptions: { dispose(): void }[] = [];
 	private presence: PresenceState = { cursor: null, selected: [], rect: null };
+	/** Who the window was last told is here (see showPeople). */
+	private toldPeople = "";
 	/** The page this person has in front of them (its id), once the editor has said. */
 	private page: string | undefined;
 	/** The cells this person has selected on that page. */
@@ -144,6 +146,8 @@ export class LiveShare {
 	private ownerKey: string | undefined;
 
 	private constructor(private readonly win: LiveWindow, public readonly role: "host" | "guest") {
+		// (the editor reports this person's pointer and selection rectangle while the diagram is shared: the others are shown them)
+		win.client.livePointers(true);
 		// (a host's own diagram coming back from the board as its first one is not a change to its file)
 		this.editor = new DrawioEditor(win.client, () => {
 			if (this.role !== "host" || this.status === "live") win.remoteChanged();
@@ -291,6 +295,7 @@ export class LiveShare {
 		// answered, the diagram may be shared anew, and that sharing's editor is this same one.
 		try {
 			this.editor.stop();
+			this.win.client.livePointers(false);
 		} catch {
 			// the window is gone
 		}
@@ -420,6 +425,11 @@ export class LiveShare {
 			selectedRectangles: people.filter((p) => p.presence?.rect).map((p) => ({ id: id(p), color: personColor(p.hue), rectangle: p.presence!.rect! })),
 			lockedCells: [...held.values()].flat(),
 		});
+		// The window shows who is here (its title, the Go live window, the menu), not where they point: it
+		// is told when someone comes, goes or is named anew, not each time someone's pointer moves.
+		const told = JSON.stringify(everyone.map((p) => [p.id, p.name, p.hue]));
+		if (told === this.toldPeople) return;
+		this.toldPeople = told;
 		this.win.changed();
 	}
 }

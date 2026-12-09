@@ -1,6 +1,6 @@
 
 declare type CustomDrawioAction = UpdateVerticesAction | AddVerticesAction | GetVerticesAction
-    | LinkSelectedNodeWithDataAction | NodeSelectionEnabledAction | UpdateLiveshareViewState | SetDiffSyncAction | LiveLockAction | LiveLoadingAction | LiveComposeAction | LiveNoticeAction
+    | LinkSelectedNodeWithDataAction | NodeSelectionEnabledAction | UpdateLiveshareViewState | SetDiffSyncAction | LiveLockAction | LiveLoadingAction | LiveComposeAction | LiveNoticeAction | LivePointersAction
     | AiGetModelAction | AiApplyOpsAction | AiSetSelectionAction | AiSetLassoModeAction
     | AiSetStatusAction | AiOpenPromptAction | AiExportImageAction | AiSearchShapesAction
     | AiResolveReviewAction | AiSetMarkupModeAction | AiSetBadgesAction | AiExportVsdxAction | AiImportDiagramAction
@@ -679,6 +679,16 @@ declare interface UpdateLiveshareViewState {
 declare interface LiveNoticeAction {
     action: "liveNotice";
     text: string;
+}
+
+/**
+ * Whether this person's pointer and selection rectangle are reported (`cursorChanged`,
+ * `selectedRectangleChanged`). On until a host turns them off: one that shows them only while a
+ * diagram is shared turns them off the rest of the time, and so is not sent each move of the mouse.
+ */
+declare interface LivePointersAction {
+    action: "livePointers";
+    on: boolean;
 }
 
 /**

@@ -13,6 +13,9 @@ Draw.loadPlugin((ui) => {
 		// reported of this person's pointer and selection, nothing of the others' is drawn, and no
 		// shape is kept from being selected here. Putting a shared diagram in place stays.
 		const presence = (window as any).omnidrawConfig?.presence !== false;
+		// (the host can turn the reports of the pointer and the selection rectangle off while nobody is
+		// shown them, see LivePointersAction; they are on until it does)
+		let pointers = true;
 
 		selectionModel.addListener(mxEvent.CHANGE, () => {
 			if (!presence) return;
@@ -109,6 +112,10 @@ Draw.loadPlugin((ui) => {
 			switch (data.action) {
 				case "liveNotice": {
 					showNotice(String(data.text ?? ""));
+					break;
+				}
+				case "livePointers": {
+					pointers = data.on !== false;
 					break;
 				}
 				case "liveCompose": {
@@ -236,7 +243,7 @@ Draw.loadPlugin((ui) => {
 
 		graph.addMouseListener({
 			mouseMove: (graph: DrawioGraph, event: mxMouseEvent) => {
-				if (!presence) return;
+				if (!presence || !pointers) return;
 				const pos = { x: event.graphX, y: event.graphY };
 				const graphPos = transformBack(pos);
 				sendEvent({ event: "cursorChanged", position: graphPos });
@@ -250,6 +257,7 @@ Draw.loadPlugin((ui) => {
 
 		if (rubberband != null && presence) {
 			rubberband.addListener(mxEvent.UPDATE, (sender: any, evt: any) => {
+				if (!pointers) return;
 				const x = evt.getProperty("x");
 				const y = evt.getProperty("y");
 				const w = evt.getProperty("width");
@@ -265,6 +273,7 @@ Draw.loadPlugin((ui) => {
 			});
 
 			rubberband.addListener(mxEvent.RESET, () => {
+				if (!pointers) return;
 				sendEvent({
 					event: "selectedRectangleChanged",
 					rect: undefined,
