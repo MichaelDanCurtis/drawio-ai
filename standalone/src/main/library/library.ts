@@ -436,7 +436,7 @@ export class Library {
 				const id = [...rel, e.name].join("/");
 				const collection = rel[0] ?? "";
 				if (collection) collections.set(collection, (collections.get(collection) ?? 0) + 1);
-				docs.push({ id, ...type, collection, within: rel.slice(1).join("/"), modified: stat.mtimeMs, size: stat.size, versions: this.versionFiles(id).length, pictured: this.pictured(id, stat.mtimeMs) });
+				docs.push({ id, ...type, collection, within: rel.slice(1).join("/"), modified: stat.mtimeMs, size: stat.size, versions: this.versionCount(id), pictured: this.pictured(id, stat.mtimeMs) });
 			}
 		};
 		walk(this.root, []);
@@ -749,16 +749,28 @@ export class Library {
 		return this.store("versions", ...this.parts(id));
 	}
 
+	/** The plain files by a version's name in a versions folder (a link or a folder by such a name is nothing of the app's, and no version). */
+	private versionEntries(dir: string): fs.Dirent[] {
+		return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && /^\d{8}T\d{6}Z-[sk]-[0-9a-f]{12}\./.test(e.name));
+	}
+
+	/** How many versions a document has: versionFiles(id).length, without reading when each was written (the library's cards only count them). */
+	private versionCount(id: string): number {
+		try {
+			const dir = this.stored("versions", ...this.parts(id));
+			return dir ? this.versionEntries(dir).length : 0;
+		} catch {
+			return 0;
+		}
+	}
+
 	private versionFiles(id: string): string[] {
 		try {
 			const dir = this.stored("versions", ...this.parts(id));
 			if (!dir) return [];
-			// (only plain files by a version's name: a link or a folder by such a name is nothing of the app's, and no version)
 			// The newest first: by when each was last written, which the name cannot tell for two in the
 			// same second (and a row of saves keeps the second it started in); by name after that.
-			return fs
-				.readdirSync(dir, { withFileTypes: true })
-				.filter((e) => e.isFile() && /^\d{8}T\d{6}Z-[sk]-[0-9a-f]{12}\./.test(e.name))
+			return this.versionEntries(dir)
 				.map((e) => {
 					let at = 0;
 					try {

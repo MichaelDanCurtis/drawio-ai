@@ -6,7 +6,13 @@ import { contextBridge, ipcRenderer } from "electron";
 
 let state: unknown;
 const api = {
-	postMessage: (msg: unknown) => ipcRenderer.send("drawio:toHost", typeof msg === "string" ? msg : JSON.stringify(msg)),
+	postMessage: (msg: unknown) => {
+		const text = typeof msg === "string" ? msg : JSON.stringify(msg);
+		// (the page's own log lines, one for each read and write of draw.io's storage, with what was
+		// written: the app does nothing with them, so they are not sent)
+		if (text.startsWith('{"event":"log"')) return;
+		ipcRenderer.send("drawio:toHost", text);
+	},
 	getState: () => state,
 	setState: (s: unknown) => {
 		state = s;

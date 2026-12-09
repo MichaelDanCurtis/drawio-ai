@@ -18,7 +18,7 @@ const src = require("../src/main/workshop/sources");
 const { MAX_SVG_BYTES, sanitizeSvg, safeImageData, svgSize, svgStyleUri } = require("../src/main/workshop/svgSanitize");
 const { workshopFetch } = require("../src/main/workshop/fetch");
 const http = require("http");
-const { GalleryService, rank } = require("../src/main/workshop/galleries");
+const { GalleryService, rank, bestMatches } = require("../src/main/workshop/galleries");
 
 /** Serves the fixture mirror; counts requests. */
 function fakeFetcher() {
@@ -602,5 +602,65 @@ test("downloads: every redirect is checked against the allowed hosts, and answer
 	} finally {
 		process.env.OMNIDRAW_GALLERY_MIRROR = MIRROR;
 		server.close();
+	}
+});
+
+test("a folder gallery that cannot be read any more is not read again and again", async () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "omnidraw-galleries-"));
+	const folder = path.join(root, "icons");
+	fs.mkdirSync(folder);
+	fs.writeFileSync(path.join(folder, "box.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>');
+	const s = new GalleryService(root, fakeFetcher().fetcher);
+	const g = { id: "folder-icons", title: "Icons", sources: [{ kind: "folder", path: folder }], enabled: true };
+	assert.equal((await s.items(g)).length, 1);
+	fs.rmSync(folder, { recursive: true });
+	const realNow = Date.now;
+	let now = realNow();
+	Date.now = () => now;
+	try {
+		now += 16_000;
+		let changes = 0;
+		s.onChange(() => changes++);
+		// as the windows do: each change makes them ask for the gallery again, half a second later
+		for (let i = 0; i < 20; i++) {
+			await s.items(g);
+			now += 500;
+		}
+		assert.equal(changes, 2, "one read (busy, then done) in ten seconds of asking, not one per ask");
+		assert.equal((await s.items(g)).length, 1, "the older items are kept meanwhile");
+		assert.match(s.status([g])[0].error ?? "", /icons/, "and the gallery says why");
+		now += 16_000;
+		await s.items(g);
+		assert.equal(changes, 4, "after the wait it is tried again");
+	} finally {
+		Date.now = realNow;
+	}
+});
+
+test("a gallery's first page is what a search for each word puts first", async () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "omnidraw-galleries-"));
+	const s = new GalleryService(root, fakeFetcher().fetcher);
+	// (titles, words only in tags, short words, prefixes, two words, nothing)
+	const queries = ["react", "Docker", "postgresql", "user", "cloud", "home", "storage", "security", "padlock", "deployment", "frame", "db", "serv", "work", "go", "a", "database server", "google cloud", "", "nothing-like-this"];
+	for (const g of [
+		{ id: "tech", title: "Tech", sources: [{ kind: "devicon" }, { kind: "simpleicons" }], enabled: true },
+		{ id: "ui", title: "UI", sources: [{ kind: "lucide" }, { kind: "tabler" }], enabled: true },
+	]) {
+		const items = await s.items(g);
+		assert.ok(items.length > 10);
+		// the same items twice over: a tie keeps the first, as the search's (stable) sort does
+		const twice = [...items, ...items.map((i) => ({ ...i }))];
+		const best = bestMatches(twice, queries);
+		for (const [n, q] of queries.entries()) {
+			const hits = [];
+			const terms = q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+			for (const item of twice) {
+				const score = terms.length ? rank(item, terms) : 0.01;
+				if (score > 0) hits.push({ item, score });
+			}
+			hits.sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title));
+			assert.equal(best[n], hits[0]?.item, `${g.id}: "${q}"`);
+		}
+		assert.equal((await s.search([g], "react", { galleryId: g.id, limit: 1 }))[0]?.item, bestMatches(items, ["react"])[0]);
 	}
 });

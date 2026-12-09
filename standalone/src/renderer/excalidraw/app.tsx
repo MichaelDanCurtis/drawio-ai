@@ -26,7 +26,10 @@ import { boxOf } from "../../excalidraw/geometry";
 import type { Change, Summary } from "../../excalidraw/review";
 import { DrawingAi, OperationError, StoppedError } from "./ai";
 
-type Format = "json" | "png" | "svg";
+/** A file's contents, or ("card") the picture the home screen shows of the drawing. */
+type Format = "json" | "png" | "svg" | "card";
+/** How wide the home screen keeps a card's picture (PICTURE_WIDTH in homeWindow.ts, which makes a wider one that wide). */
+const CARD_WIDTH = 720;
 /** What the window around the page looks like: the chat beside it, and the app's icon style. */
 interface Look {
 	chatVisible: boolean;
@@ -121,6 +124,22 @@ async function serialize(api: ExcalidrawImperativeAPI, format: Format): Promise<
 	const files = api.getFiles();
 	const stamp = stampOf(api.getSceneElementsIncludingDeleted(), appState);
 	if (format === "json") return { data: serializeAsJSON(elements, appState, files, "local"), stamp, elements: elements.length };
+	if (format === "card") {
+		// (twice the card's width, without the drawing inside it: a full-size picture with the drawing in
+		// it was made, sent and unpacked after each save, only to be made small. Drawn at the card's own
+		// width, the sketched fills come out as scribbles; the home screen halves this one as it did the other.)
+		const blob = await exportToBlob({
+			elements,
+			appState: { ...appState, exportEmbedScene: false },
+			files,
+			mimeType: "image/png",
+			getDimensions: (width: number, height: number) => {
+				const scale = Math.min(Math.max(width, height) * 2 > 12_000 ? 1 : 2, (2 * CARD_WIDTH) / Math.max(width, 1));
+				return { width: width * scale, height: height * scale, scale };
+			},
+		});
+		return { data: new Uint8Array(await blob.arrayBuffer()), stamp, elements: elements.length };
+	}
 	// (a picture carries the drawing inside it, so it opens again for editing)
 	const exportState = { ...appState, exportEmbedScene: true };
 	if (format === "svg") {

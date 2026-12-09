@@ -153,6 +153,9 @@ export class GalleryService {
 		if (!force && idx) {
 			if (local) {
 				if (Date.now() - (this.readAt.get(g.id) ?? 0) < LOCAL_TTL_MS) return idx.items;
+				// (one that could not be read just now waits before it is tried again: every read says the
+				// gallery changed, and the windows then ask for it again)
+				if (Date.now() < (this.retryAt.get(g.id) ?? 0)) return idx.items;
 			} else {
 				const stale = Date.now() - Date.parse(idx.syncedAt) >= INDEX_MAX_AGE_MS;
 				if (stale && Date.now() >= (this.retryAt.get(g.id) ?? 0)) void this.load(g);
@@ -450,7 +453,33 @@ export class GalleryService {
 /** How well an item matches every term (0 when one term matches nothing). */
 export function rank(item: GalleryItem, terms: string[]): number {
 	const title = item.title.toLowerCase();
-	const titleWords = title.split(/[^a-z0-9]+/).filter(Boolean);
+	return rankWords(title, title.split(/[^a-z0-9]+/).filter(Boolean), item.tags, terms);
+}
+
+/**
+ * For each query, the item a search of these items puts first (the best rank, then the title, then
+ * the index's order), in one pass: each title is lowered and split once, not once for each query.
+ */
+export function bestMatches(items: GalleryItem[], queries: string[]): (GalleryItem | undefined)[] {
+	const terms = queries.map((q) => q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+	const best: ({ item: GalleryItem; score: number } | undefined)[] = terms.map(() => undefined);
+	for (const item of items) {
+		const title = item.title.toLowerCase();
+		const titleWords = title.split(/[^a-z0-9]+/).filter(Boolean);
+		// (a term ranks above nothing only where the title or a tag contains it: an item that holds
+		// none of a query's terms is passed over without ranking it)
+		const text = `${title}\n${item.tags.join("\n")}`;
+		terms.forEach((t, q) => {
+			if (t.length && !t.every((term) => text.includes(term))) return;
+			const score = t.length ? rankWords(title, titleWords, item.tags, t) : 0.01;
+			const b = best[q];
+			if (score > 0 && (!b || score > b.score || (score === b.score && item.title.localeCompare(b.item.title) < 0))) best[q] = { item, score };
+		});
+	}
+	return best.map((b) => b?.item);
+}
+
+function rankWords(title: string, titleWords: string[], tags: string[], terms: string[]): number {
 	let total = 0;
 	for (const t of terms) {
 		let best = 0;
@@ -458,7 +487,7 @@ export function rank(item: GalleryItem, terms: string[]): number {
 		else if (titleWords.includes(t)) best = 0.9;
 		else if (titleWords.some((w) => w.startsWith(t))) best = 0.75;
 		else if (title.includes(t)) best = 0.6;
-		for (const tag of item.tags) {
+		for (const tag of tags) {
 			if (best >= 0.7) break;
 			if (tag === t) best = Math.max(best, 0.7);
 			else if (tag.startsWith(t)) best = Math.max(best, 0.5);

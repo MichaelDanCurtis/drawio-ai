@@ -281,6 +281,7 @@ export async function runE2e(server: StaticServer, config: E2eConfig, appCommand
 				asked.push(String(options?.message ?? _win));
 				return { response: (options?.buttons?.length ?? 1) - 1, checkboxChecked: false };
 			};
+			await runMoreWindows(server, log);
 			try {
 				await runNotes(w, server, config, log);
 				await runNotesUi(w, config, log);
@@ -1325,6 +1326,32 @@ async function runInsights(w: DiagramWindow, config: E2eConfig, log: (k: string,
 	const lines = out.split("\n").filter(Boolean).map((l) => JSON.parse(l));
 	log("launcher", { server: lines[0]?.result?.serverInfo?.name ?? null, findOk: !!lines[1]?.result && !lines[1].result.isError });
 	log("recordFiles", fs.readdirSync(path.join(path.dirname(config.file), ".drawai", "maps")).length);
+}
+
+/**
+ * More windows after the first: draw.io's 10 MB app.min.js comes from the page cache (the local
+ * server says it has not changed), not over again, and the editor sends the app no log lines.
+ */
+async function runMoreWindows(server: StaticServer, log: (k: string, v: unknown) => void): Promise<void> {
+	for (const which of ["second", "third"]) {
+		const t0 = Date.now();
+		const w = await DiagramWindow.open(server);
+		// (what its editor sends the app while it loads, and for a moment after)
+		w.traffic = new Map();
+		await w.whenLoaded();
+		const loadedMs = Date.now() - t0;
+		await new Promise((r) => setTimeout(r, 1000));
+		const appJs = await w.editorView.webContents.executeJavaScript(
+			`(() => { const e = performance.getEntriesByType("resource").find((r) => /\\/js\\/app\\.min\\.js$/.test(r.name)); return e ? { transferSize: e.transferSize, bodySize: e.encodedBodySize, ms: Math.round(e.duration) } : null; })()`
+		);
+		const toApp = Object.fromEntries(w.traffic);
+		log(`${which}Window`, { loadedMs, appMinJs: appJs, toApp });
+		w.traffic = undefined;
+		w.chat.dispose();
+		w.win.destroy();
+		if (!appJs || appJs.transferSize > 100_000) throw new Error(`The ${which} window fetched draw.io's app.min.js again: ${JSON.stringify(appJs)}`);
+		if (toApp.log) throw new Error(`The ${which} window's editor sent the app ${toApp.log} log lines.`);
+	}
 }
 
 async function runPolish(w: DiagramWindow, server: StaticServer, config: E2eConfig, log: (k: string, v: unknown) => void): Promise<void> {
