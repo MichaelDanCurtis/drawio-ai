@@ -1016,7 +1016,13 @@
 				if (item) { item.status = m.status; item.summary = m.summary; }
 				break;
 			}
-			case "busy": setBusy(m.busy); break;
+			case "busy": {
+				setBusy(m.busy);
+				// (once a request ends, its thoughts show from their start, as a chat drawn anew shows them:
+				// while they were written they showed their latest lines)
+				if (!m.busy) for (const el of messages.querySelectorAll(".thought")) el.scrollTop = 0;
+				break;
+			}
 			case "focusInput": input.focus(); break;
 			case "addImages": (m.images || []).forEach((img) => addImageDataUrl("data:" + img.mimeType + ";base64," + img.base64)); input.focus(); break;
 		}
