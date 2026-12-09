@@ -359,9 +359,12 @@ export class ChatController {
 		this.postState();
 	}
 
-	/** The models a provider listed for its key changed (in Settings, or as a request found them). */
+	/**
+	 * The models a provider listed for its key changed (in Settings, or as a request found them), or
+	 * those an agent listed when it last ran: an agent not started yet offers those in its picker.
+	 */
 	public catalogChanged(): void {
-		if (this.api()) this.postState();
+		if (this.api() || this.notStarted()) this.postState();
 	}
 
 	/**

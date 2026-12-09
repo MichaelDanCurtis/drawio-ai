@@ -48,3 +48,14 @@ test("a request stopped while its agent waits for the login shell starts no agen
 	await assert.rejects(c.ensureSession(), /no agent is started in tests/);
 	assert.equal(launches, 1);
 });
+
+test("an agent not started yet shows the models it listed last time anew when those change; a running one keeps its own", () => {
+	const c = chat();
+	let posted = 0;
+	c.postState = () => posted++;
+	c.catalogChanged();
+	assert.equal(posted, 1, "not started: its picker lists the remembered models, which changed");
+	c.session = { info: {} };
+	c.catalogChanged();
+	assert.equal(posted, 1, "running: its picker lists what the agent says");
+});
