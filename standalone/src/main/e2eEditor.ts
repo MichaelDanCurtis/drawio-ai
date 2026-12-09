@@ -32,27 +32,6 @@ export async function runEditorWork(server: StaticServer, log: (k: string, v: un
 		// ----- pages: which of them the editor has decoded, with only the first one shown -----
 		const decoded = () => js<number>(`hediet_DbgUi.pages.filter((p) => p.root != null).length`);
 		log("editorPagesDecoded", { pages: await js<number>(`hediet_DbgUi.pages.length`), afterLoad: await decoded() });
-		// what one page of 1,500 shapes costs to decode, and which of the work that follows decodes the pages
-		// not shown (they are put back as never decoded before each step: draw.io decodes them from their XML)
-		const undecode = () => js<number>(`(() => { const ui = hediet_DbgUi; let n = 0; for (const p of ui.pages) if (p !== ui.currentPage && p.root != null) { p.root = null; n++; } return n; })()`);
-		await undecode();
-		const decodeMs = await js<number>(`(() => { const ui = hediet_DbgUi; const p = ui.pages[2]; const t = performance.now(); ui.updatePageRoot(p); const ms = performance.now() - t; p.root = null; return Math.round(ms * 10) / 10; })()`);
-		const decodedBy: Record<string, number> = {};
-		const step = async (name: string, act: () => Promise<unknown>) => {
-			await undecode();
-			await act();
-			await pause(600);
-			decodedBy[name] = (await decoded()) - 1;
-		};
-		await step("idle", async () => undefined);
-		await step("edit", () => js(`(() => { const m = hediet_DbgUi.editor.graph.getModel(); m.setValue(m.getCell("p0-40"), "Touched"); })()`));
-		await step("pan", () => js(`hediet_DbgUi.editor.graph.panGraph(40, 30), hediet_DbgUi.editor.graph.panGraph(0, 0)`));
-		await step("scroll", () => js(`(() => { const c = hediet_DbgUi.editor.graph.container; c.scrollLeft += 200; c.dispatchEvent(new Event("scroll")); })()`));
-		await step("zoom", () => js(`hediet_DbgUi.actions.get("zoomIn").funct()`));
-		await step("select", () => js(`(() => { const g = hediet_DbgUi.editor.graph; g.setSelectionCell(g.getModel().getCell("p0-41")); })()`));
-		await step("pageModel", () => w.client.aiGetModel({ scope: "page", includeStyles: false, maxCells: 20000 }));
-		await step("selectionModel", () => w.client.aiGetModel({ scope: "selection", includeStyles: false, maxCells: 300 }));
-		log("editorPageDecodes", { decodeMs, decodedBy });
 
 		// ----- edits: the whole page read for the Mapper's summary of a diagram with no maps -----
 		const client = w.client as any;
